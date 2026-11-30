@@ -108,7 +108,7 @@ func TestCompromiseKey_RegionLevel(t *testing.T) {
 		})
 		assertKeyStateAndStatus(t, kCli, tenantID, k3euID, model.KeyLifeCyclePreActivation, model.KeyProcessingCompleted)
 
-		jobID = activateKey(t, kCli, tenantID, k1rootID, true)
+		jobID := activateKey(t, kCli, tenantID, k1rootID, true)
 		isJobFinished(t, aCli, jobID)
 		assertKeyStateAndStatus(t, kCli, tenantID, k1rootID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
 		assertKeyStateAndStatus(t, kCli, tenantID, k2euID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
@@ -187,7 +187,7 @@ func TestCompromiseKey_RegionLevel(t *testing.T) {
 		})
 		assertKeyStateAndStatus(t, kCli, tenantID, k3euID, model.KeyLifeCyclePreActivation, model.KeyProcessingCompleted)
 
-		jobID = activateKey(t, kCli, tenantID, k1rootID, true)
+		jobID := activateKey(t, kCli, tenantID, k1rootID, true)
 		isJobFinished(t, aCli, jobID)
 		assertKeyStateAndStatus(t, kCli, tenantID, k1rootID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
 		assertKeyStateAndStatus(t, kCli, tenantID, k2apID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
@@ -271,7 +271,7 @@ func TestCompromiseKey_RegionLevel(t *testing.T) {
 		})
 		assertKeyStateAndStatus(t, kCli, tenantID, k3apID, model.KeyLifeCyclePreActivation, model.KeyProcessingCompleted)
 
-		jobID = compromiseKey(t, kCli, tenantID, k1rootID, true)
+		jobID := compromiseKey(t, kCli, tenantID, k1rootID, true)
 		isJobFinished(t, aCli, jobID)
 		assertKeyStateAndStatus(t, kCli, tenantID, k1rootID, model.KeyLifeCycleCompromised, model.KeyProcessingCompleted)
 		assertKeyStateAndStatus(t, kCli, tenantID, k2apID, model.KeyLifeCycleCompromised, model.KeyProcessingCompleted)
