@@ -216,12 +216,24 @@ func TestDeactivateKey_RegionLevel(t *testing.T) {
 		// deactivate k1 individually (non-cascading) via CLI
 		jobID = deactivateKeyCli(t, homeDir, rootsrv.listener.port, tenantID, k1rootID, false)
 		isJobFinished(t, aCli, jobID)
+		assertAction(t, aCli, jobID, expectedAction{
+			Type:       actions.ActionType_DEACTIVATE_KEY,
+			TargetType: actions.TargetType_TARGET_TYPE_KEY,
+			TargetID:   tenantID + ":" + k1rootID,
+			Cascading:  false,
+		})
 		assertKeyStateAndStatus(t, kCli, tenantID, k1rootID, model.KeyLifeCycleDeactivated, model.KeyProcessingCompleted)
 
 		// cascade-deactivate all children from k1 via CLI
 		// k1 is already deactivated+completed, but children should still be deactivated
 		jobID = deactivateKeyCli(t, homeDir, rootsrv.listener.port, tenantID, k1rootID, true)
 		isJobFinished(t, aCli, jobID)
+		assertAction(t, aCli, jobID, expectedAction{
+			Type:       actions.ActionType_DEACTIVATE_KEY,
+			TargetType: actions.TargetType_TARGET_TYPE_KEY,
+			TargetID:   tenantID + ":" + k1rootID,
+			Cascading:  true,
+		})
 		assertKeyStateAndStatus(t, kCli, tenantID, k1rootID, model.KeyLifeCycleDeactivated, model.KeyProcessingCompleted)
 		assertKeyStateAndStatus(t, kCli, tenantID, k2apID, model.KeyLifeCycleDeactivated, model.KeyProcessingCompleted)
 		assertKeyStateAndStatus(t, kCli, tenantID, k2euID, model.KeyLifeCycleDeactivated, model.KeyProcessingCompleted)

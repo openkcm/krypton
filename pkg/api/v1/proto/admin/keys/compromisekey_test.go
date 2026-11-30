@@ -311,6 +311,7 @@ func TestCompromise(t *testing.T) {
 				assert.Equal(t, orchestrator.CompromiseKey, spy.groups[0].Jobs[0].Type)
 				assertJobDataContainsKeys(t, spy.groups[0].Jobs[0].Data, key.ID)
 				assertJobDataTenantID(t, spy.groups[0].Jobs[0].Data, tenant.ID)
+				assert.Equal(t, jobGroupLabels(tenant.ID, key.ID, false), spy.groups[0].Labels)
 			})
 		}
 	})
@@ -703,6 +704,7 @@ func TestCompromise(t *testing.T) {
 		for _, job := range spy.groups[0].Jobs {
 			assertJobDataTenantID(t, job.Data, tenant.ID)
 		}
+		assert.Equal(t, jobGroupLabels(tenant.ID, k0.ID, true), spy.groups[0].Labels)
 	})
 
 	t.Run("should ignore compromised and completed keys in the tree path", func(t *testing.T) {

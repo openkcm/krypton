@@ -195,14 +195,28 @@ func TestCompromiseKey_RegionLevel(t *testing.T) {
 		assertKeyStateAndStatus(t, kCli, tenantID, k3apID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
 		assertKeyStateAndStatus(t, kCli, tenantID, k3euID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
 
-		compromiseKeyCli(t, homeDir, rootsrv.listener.port, tenantID, k1rootID, false)
+		jobID = compromiseKeyCli(t, homeDir, rootsrv.listener.port, tenantID, k1rootID, false)
+		isJobFinished(t, aCli, jobID)
+		assertAction(t, aCli, jobID, expectedAction{
+			Type:       actions.ActionType_MARK_COMPROMISED,
+			TargetType: actions.TargetType_TARGET_TYPE_KEY,
+			TargetID:   tenantID + ":" + k1rootID,
+			Cascading:  false,
+		})
 		assertKeyStateAndStatus(t, kCli, tenantID, k1rootID, model.KeyLifeCycleCompromised, model.KeyProcessingCompleted)
 		assertKeyStateAndStatus(t, kCli, tenantID, k2apID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
 		assertKeyStateAndStatus(t, kCli, tenantID, k2euID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
 		assertKeyStateAndStatus(t, kCli, tenantID, k3apID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
 		assertKeyStateAndStatus(t, kCli, tenantID, k3euID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
 
-		compromiseKeyCli(t, homeDir, rootsrv.listener.port, tenantID, k1rootID, true)
+		jobID = compromiseKeyCli(t, homeDir, rootsrv.listener.port, tenantID, k1rootID, true)
+		isJobFinished(t, aCli, jobID)
+		assertAction(t, aCli, jobID, expectedAction{
+			Type:       actions.ActionType_MARK_COMPROMISED,
+			TargetType: actions.TargetType_TARGET_TYPE_KEY,
+			TargetID:   tenantID + ":" + k1rootID,
+			Cascading:  true,
+		})
 		assertKeyStateAndStatus(t, kCli, tenantID, k1rootID, model.KeyLifeCycleCompromised, model.KeyProcessingCompleted)
 		assertKeyStateAndStatus(t, kCli, tenantID, k2apID, model.KeyLifeCycleCompromised, model.KeyProcessingCompleted)
 		assertKeyStateAndStatus(t, kCli, tenantID, k2euID, model.KeyLifeCycleCompromised, model.KeyProcessingCompleted)

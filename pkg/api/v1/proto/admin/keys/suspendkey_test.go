@@ -430,6 +430,8 @@ func TestSuspendKey(t *testing.T) {
 		assert.Equal(t, orchestrator.SuspendKey, spy.groups[0].Jobs[0].Type)
 		assertJobDataContainsKeys(t, spy.groups[0].Jobs[0].Data, child.ID)
 		assertJobDataTenantID(t, spy.groups[0].Jobs[0].Data, tenant.ID)
+
+		assert.Equal(t, jobGroupLabels(tenant.ID, root.ID, true), spy.groups[0].Labels)
 	})
 
 	t.Run("should exclude root with invalid transition and cascade exclude children", func(t *testing.T) {
@@ -615,6 +617,8 @@ func TestSuspendKey(t *testing.T) {
 		assert.Equal(t, orchestrator.SuspendKey, spy.groups[0].Jobs[0].Type)
 		assertJobDataContainsKeys(t, spy.groups[0].Jobs[0].Data, key.ID)
 		assertJobDataTenantID(t, spy.groups[0].Jobs[0].Data, tenant.ID)
+
+		assert.Equal(t, jobGroupLabels(tenant.ID, key.ID, false), spy.groups[0].Labels)
 	})
 
 	t.Run("should suspend 2 layers out of 3 and create 2 jobs", func(t *testing.T) {

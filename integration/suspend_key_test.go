@@ -204,6 +204,12 @@ func TestSuspendKey_RegionLevel(t *testing.T) {
 
 		jobID = suspendKeyCli(t, homeDir, rootsrv.listener.port, tenantID, k1rootID, false)
 		isJobFinished(t, aCli, jobID)
+		assertAction(t, aCli, jobID, expectedAction{
+			Type:       actions.ActionType_SUSPEND_KEY,
+			TargetType: actions.TargetType_TARGET_TYPE_KEY,
+			TargetID:   tenantID + ":" + k1rootID,
+			Cascading:  false,
+		})
 		assertKeyStateAndStatus(t, kCli, tenantID, k1rootID, model.KeyLifeCycleSuspended, model.KeyProcessingCompleted)
 		assertKeyStateAndStatus(t, kCli, tenantID, k2apID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
 		assertKeyStateAndStatus(t, kCli, tenantID, k2euID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
@@ -212,6 +218,12 @@ func TestSuspendKey_RegionLevel(t *testing.T) {
 
 		jobID = suspendKeyCli(t, homeDir, rootsrv.listener.port, tenantID, k1rootID, true)
 		isJobFinished(t, aCli, jobID)
+		assertAction(t, aCli, jobID, expectedAction{
+			Type:       actions.ActionType_SUSPEND_KEY,
+			TargetType: actions.TargetType_TARGET_TYPE_KEY,
+			TargetID:   tenantID + ":" + k1rootID,
+			Cascading:  true,
+		})
 		assertKeyStateAndStatus(t, kCli, tenantID, k1rootID, model.KeyLifeCycleSuspended, model.KeyProcessingCompleted)
 		assertKeyStateAndStatus(t, kCli, tenantID, k2apID, model.KeyLifeCycleSuspended, model.KeyProcessingCompleted)
 		assertKeyStateAndStatus(t, kCli, tenantID, k2euID, model.KeyLifeCycleSuspended, model.KeyProcessingCompleted)

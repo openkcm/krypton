@@ -46,8 +46,9 @@ type ApplyKeyActionRequest struct {
 	// (using IterKeysByLayerDsc) instead of the default root-to-leaf order.
 	// Set to true when the action must reach leaves before their parents
 	// (e.g. SuspendKey).
-	BottomUp      bool
-	HandlerConfig HandlerConfig
+	BottomUp       bool
+	HandlerConfig  HandlerConfig
+	JobGroupLabels orbital.Labels
 }
 
 // ApplyKeyAction fetches a key tree (single key or full descendant tree
@@ -111,7 +112,8 @@ func ApplyKeyAction(ctx context.Context, stores store.Stores, preparer JobGroupP
 		return orbital.JobGroup{}, fmt.Errorf("%w: no actionable keys found", ErrNoEligibleKeys)
 	}
 
-	return preparer.PrepareJobGroup(ctx, orbital.NewJobGroup(action.HandlerConfig.handlerType, jobs...))
+	return preparer.PrepareJobGroup(ctx, orbital.NewJobGroup(action.HandlerConfig.handlerType, jobs...).
+		WithLabels(action.JobGroupLabels))
 }
 
 func fetchKeytree(ctx context.Context, keyStore store.Key, action ApplyKeyActionRequest) (model.KeyTreeTraverser, error) {
