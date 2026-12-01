@@ -838,6 +838,7 @@ type AwsKmsAuth struct {
 	//
 	//	*AwsKmsAuth_Runtime
 	//	*AwsKmsAuth_Static
+	//	*AwsKmsAuth_WebIdentity
 	CredentialSource isAwsKmsAuth_CredentialSource `protobuf_oneof:"credential_source"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
@@ -912,6 +913,15 @@ func (x *AwsKmsAuth) GetStatic() *AwsStaticCredentials {
 	return nil
 }
 
+func (x *AwsKmsAuth) GetWebIdentity() *AwsWebIdentityCredentials {
+	if x != nil {
+		if x, ok := x.CredentialSource.(*AwsKmsAuth_WebIdentity); ok {
+			return x.WebIdentity
+		}
+	}
+	return nil
+}
+
 type isAwsKmsAuth_CredentialSource interface {
 	isAwsKmsAuth_CredentialSource()
 }
@@ -924,9 +934,15 @@ type AwsKmsAuth_Static struct {
 	Static *AwsStaticCredentials `protobuf:"bytes,4,opt,name=static,proto3,oneof"`
 }
 
+type AwsKmsAuth_WebIdentity struct {
+	WebIdentity *AwsWebIdentityCredentials `protobuf:"bytes,5,opt,name=web_identity,json=webIdentity,proto3,oneof"`
+}
+
 func (*AwsKmsAuth_Runtime) isAwsKmsAuth_CredentialSource() {}
 
 func (*AwsKmsAuth_Static) isAwsKmsAuth_CredentialSource() {}
+
+func (*AwsKmsAuth_WebIdentity) isAwsKmsAuth_CredentialSource() {}
 
 type AwsRuntimeCredentials struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -1016,6 +1032,82 @@ func (x *AwsStaticCredentials) GetSecretAccessKey() string {
 	return ""
 }
 
+type AwsWebIdentityCredentials struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TokenEndpoint string                 `protobuf:"bytes,1,opt,name=token_endpoint,json=tokenEndpoint,proto3" json:"token_endpoint,omitempty"`
+	ClientId      string                 `protobuf:"bytes,2,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
+	ClientSecret  string                 `protobuf:"bytes,3,opt,name=client_secret,json=clientSecret,proto3" json:"client_secret,omitempty"`
+	Scope         string                 `protobuf:"bytes,4,opt,name=scope,proto3" json:"scope,omitempty"`
+	Audience      string                 `protobuf:"bytes,5,opt,name=audience,proto3" json:"audience,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AwsWebIdentityCredentials) Reset() {
+	*x = AwsWebIdentityCredentials{}
+	mi := &file_rootkey_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AwsWebIdentityCredentials) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AwsWebIdentityCredentials) ProtoMessage() {}
+
+func (x *AwsWebIdentityCredentials) ProtoReflect() protoreflect.Message {
+	mi := &file_rootkey_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AwsWebIdentityCredentials.ProtoReflect.Descriptor instead.
+func (*AwsWebIdentityCredentials) Descriptor() ([]byte, []int) {
+	return file_rootkey_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *AwsWebIdentityCredentials) GetTokenEndpoint() string {
+	if x != nil {
+		return x.TokenEndpoint
+	}
+	return ""
+}
+
+func (x *AwsWebIdentityCredentials) GetClientId() string {
+	if x != nil {
+		return x.ClientId
+	}
+	return ""
+}
+
+func (x *AwsWebIdentityCredentials) GetClientSecret() string {
+	if x != nil {
+		return x.ClientSecret
+	}
+	return ""
+}
+
+func (x *AwsWebIdentityCredentials) GetScope() string {
+	if x != nil {
+		return x.Scope
+	}
+	return ""
+}
+
+func (x *AwsWebIdentityCredentials) GetAudience() string {
+	if x != nil {
+		return x.Audience
+	}
+	return ""
+}
+
 type ProviderKey struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Types that are valid to be assigned to Provider:
@@ -1029,7 +1121,7 @@ type ProviderKey struct {
 
 func (x *ProviderKey) Reset() {
 	*x = ProviderKey{}
-	mi := &file_rootkey_proto_msgTypes[18]
+	mi := &file_rootkey_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1041,7 +1133,7 @@ func (x *ProviderKey) String() string {
 func (*ProviderKey) ProtoMessage() {}
 
 func (x *ProviderKey) ProtoReflect() protoreflect.Message {
-	mi := &file_rootkey_proto_msgTypes[18]
+	mi := &file_rootkey_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1054,7 +1146,7 @@ func (x *ProviderKey) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProviderKey.ProtoReflect.Descriptor instead.
 func (*ProviderKey) Descriptor() ([]byte, []int) {
-	return file_rootkey_proto_rawDescGZIP(), []int{18}
+	return file_rootkey_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *ProviderKey) GetProvider() isProviderKey_Provider {
@@ -1107,7 +1199,7 @@ type TestProviderKey struct {
 
 func (x *TestProviderKey) Reset() {
 	*x = TestProviderKey{}
-	mi := &file_rootkey_proto_msgTypes[19]
+	mi := &file_rootkey_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1119,7 +1211,7 @@ func (x *TestProviderKey) String() string {
 func (*TestProviderKey) ProtoMessage() {}
 
 func (x *TestProviderKey) ProtoReflect() protoreflect.Message {
-	mi := &file_rootkey_proto_msgTypes[19]
+	mi := &file_rootkey_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1132,7 +1224,7 @@ func (x *TestProviderKey) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TestProviderKey.ProtoReflect.Descriptor instead.
 func (*TestProviderKey) Descriptor() ([]byte, []int) {
-	return file_rootkey_proto_rawDescGZIP(), []int{19}
+	return file_rootkey_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *TestProviderKey) GetKeyId() string {
@@ -1151,7 +1243,7 @@ type AwsKmsKey struct {
 
 func (x *AwsKmsKey) Reset() {
 	*x = AwsKmsKey{}
-	mi := &file_rootkey_proto_msgTypes[20]
+	mi := &file_rootkey_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1163,7 +1255,7 @@ func (x *AwsKmsKey) String() string {
 func (*AwsKmsKey) ProtoMessage() {}
 
 func (x *AwsKmsKey) ProtoReflect() protoreflect.Message {
-	mi := &file_rootkey_proto_msgTypes[20]
+	mi := &file_rootkey_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1176,7 +1268,7 @@ func (x *AwsKmsKey) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AwsKmsKey.ProtoReflect.Descriptor instead.
 func (*AwsKmsKey) Descriptor() ([]byte, []int) {
-	return file_rootkey_proto_rawDescGZIP(), []int{20}
+	return file_rootkey_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *AwsKmsKey) GetKeyArn() string {
@@ -1236,19 +1328,26 @@ const file_rootkey_proto_rawDesc = "" +
 	"\n" +
 	"\bprovider\"5\n" +
 	"\x10TestProviderAuth\x12!\n" +
-	"\faccess_token\x18\x01 \x01(\tR\vaccessToken\"\xf4\x01\n" +
+	"\faccess_token\x18\x01 \x01(\tR\vaccessToken\"\xce\x02\n" +
 	"\n" +
 	"AwsKmsAuth\x12\x19\n" +
 	"\brole_arn\x18\x01 \x01(\tR\aroleArn\x12\x1f\n" +
 	"\vexternal_id\x18\x02 \x01(\tR\n" +
 	"externalId\x12K\n" +
 	"\aruntime\x18\x03 \x01(\v2/.krypton.v1.admin.rootkey.AwsRuntimeCredentialsH\x00R\aruntime\x12H\n" +
-	"\x06static\x18\x04 \x01(\v2..krypton.v1.admin.rootkey.AwsStaticCredentialsH\x00R\x06staticB\x13\n" +
+	"\x06static\x18\x04 \x01(\v2..krypton.v1.admin.rootkey.AwsStaticCredentialsH\x00R\x06static\x12X\n" +
+	"\fweb_identity\x18\x05 \x01(\v23.krypton.v1.admin.rootkey.AwsWebIdentityCredentialsH\x00R\vwebIdentityB\x13\n" +
 	"\x11credential_source\"\x17\n" +
 	"\x15AwsRuntimeCredentials\"f\n" +
 	"\x14AwsStaticCredentials\x12\"\n" +
 	"\raccess_key_id\x18\x01 \x01(\tR\vaccessKeyId\x12*\n" +
-	"\x11secret_access_key\x18\x02 \x01(\tR\x0fsecretAccessKey\"\xab\x01\n" +
+	"\x11secret_access_key\x18\x02 \x01(\tR\x0fsecretAccessKey\"\xb6\x01\n" +
+	"\x19AwsWebIdentityCredentials\x12%\n" +
+	"\x0etoken_endpoint\x18\x01 \x01(\tR\rtokenEndpoint\x12\x1b\n" +
+	"\tclient_id\x18\x02 \x01(\tR\bclientId\x12#\n" +
+	"\rclient_secret\x18\x03 \x01(\tR\fclientSecret\x12\x14\n" +
+	"\x05scope\x18\x04 \x01(\tR\x05scope\x12\x1a\n" +
+	"\baudience\x18\x05 \x01(\tR\baudience\"\xab\x01\n" +
 	"\vProviderKey\x12P\n" +
 	"\rtest_provider\x18\x01 \x01(\v2).krypton.v1.admin.rootkey.TestProviderKeyH\x00R\ftestProvider\x12>\n" +
 	"\aaws_kms\x18\x02 \x01(\v2#.krypton.v1.admin.rootkey.AwsKmsKeyH\x00R\x06awsKmsB\n" +
@@ -1277,7 +1376,7 @@ func file_rootkey_proto_rawDescGZIP() []byte {
 	return file_rootkey_proto_rawDescData
 }
 
-var file_rootkey_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
+var file_rootkey_proto_msgTypes = make([]protoimpl.MessageInfo, 22)
 var file_rootkey_proto_goTypes = []any{
 	(*CreateProviderRequest)(nil),     // 0: krypton.v1.admin.rootkey.CreateProviderRequest
 	(*CreateProviderResponse)(nil),    // 1: krypton.v1.admin.rootkey.CreateProviderResponse
@@ -1297,41 +1396,43 @@ var file_rootkey_proto_goTypes = []any{
 	(*AwsKmsAuth)(nil),                // 15: krypton.v1.admin.rootkey.AwsKmsAuth
 	(*AwsRuntimeCredentials)(nil),     // 16: krypton.v1.admin.rootkey.AwsRuntimeCredentials
 	(*AwsStaticCredentials)(nil),      // 17: krypton.v1.admin.rootkey.AwsStaticCredentials
-	(*ProviderKey)(nil),               // 18: krypton.v1.admin.rootkey.ProviderKey
-	(*TestProviderKey)(nil),           // 19: krypton.v1.admin.rootkey.TestProviderKey
-	(*AwsKmsKey)(nil),                 // 20: krypton.v1.admin.rootkey.AwsKmsKey
+	(*AwsWebIdentityCredentials)(nil), // 18: krypton.v1.admin.rootkey.AwsWebIdentityCredentials
+	(*ProviderKey)(nil),               // 19: krypton.v1.admin.rootkey.ProviderKey
+	(*TestProviderKey)(nil),           // 20: krypton.v1.admin.rootkey.TestProviderKey
+	(*AwsKmsKey)(nil),                 // 21: krypton.v1.admin.rootkey.AwsKmsKey
 }
 var file_rootkey_proto_depIdxs = []int32{
 	8,  // 0: krypton.v1.admin.rootkey.CreateProviderRequest.provider:type_name -> krypton.v1.admin.rootkey.Provider
 	13, // 1: krypton.v1.admin.rootkey.RotateAuthRequest.auth:type_name -> krypton.v1.admin.rootkey.ProviderAuth
-	18, // 2: krypton.v1.admin.rootkey.RotateProviderKeyRequest.provider_key:type_name -> krypton.v1.admin.rootkey.ProviderKey
+	19, // 2: krypton.v1.admin.rootkey.RotateProviderKeyRequest.provider_key:type_name -> krypton.v1.admin.rootkey.ProviderKey
 	9,  // 3: krypton.v1.admin.rootkey.Provider.test_provider:type_name -> krypton.v1.admin.rootkey.TestProvider
 	10, // 4: krypton.v1.admin.rootkey.Provider.aws_kms:type_name -> krypton.v1.admin.rootkey.AwsKmsProvider
 	11, // 5: krypton.v1.admin.rootkey.TestProvider.config:type_name -> krypton.v1.admin.rootkey.TestProviderConfig
 	14, // 6: krypton.v1.admin.rootkey.TestProvider.auth:type_name -> krypton.v1.admin.rootkey.TestProviderAuth
-	19, // 7: krypton.v1.admin.rootkey.TestProvider.provider_key:type_name -> krypton.v1.admin.rootkey.TestProviderKey
+	20, // 7: krypton.v1.admin.rootkey.TestProvider.provider_key:type_name -> krypton.v1.admin.rootkey.TestProviderKey
 	12, // 8: krypton.v1.admin.rootkey.AwsKmsProvider.config:type_name -> krypton.v1.admin.rootkey.AwsKmsConfig
 	15, // 9: krypton.v1.admin.rootkey.AwsKmsProvider.auth:type_name -> krypton.v1.admin.rootkey.AwsKmsAuth
-	20, // 10: krypton.v1.admin.rootkey.AwsKmsProvider.provider_key:type_name -> krypton.v1.admin.rootkey.AwsKmsKey
+	21, // 10: krypton.v1.admin.rootkey.AwsKmsProvider.provider_key:type_name -> krypton.v1.admin.rootkey.AwsKmsKey
 	14, // 11: krypton.v1.admin.rootkey.ProviderAuth.test_provider:type_name -> krypton.v1.admin.rootkey.TestProviderAuth
 	15, // 12: krypton.v1.admin.rootkey.ProviderAuth.aws_kms:type_name -> krypton.v1.admin.rootkey.AwsKmsAuth
 	16, // 13: krypton.v1.admin.rootkey.AwsKmsAuth.runtime:type_name -> krypton.v1.admin.rootkey.AwsRuntimeCredentials
 	17, // 14: krypton.v1.admin.rootkey.AwsKmsAuth.static:type_name -> krypton.v1.admin.rootkey.AwsStaticCredentials
-	19, // 15: krypton.v1.admin.rootkey.ProviderKey.test_provider:type_name -> krypton.v1.admin.rootkey.TestProviderKey
-	20, // 16: krypton.v1.admin.rootkey.ProviderKey.aws_kms:type_name -> krypton.v1.admin.rootkey.AwsKmsKey
-	0,  // 17: krypton.v1.admin.rootkey.Service.CreateProvider:input_type -> krypton.v1.admin.rootkey.CreateProviderRequest
-	2,  // 18: krypton.v1.admin.rootkey.Service.RotateAuth:input_type -> krypton.v1.admin.rootkey.RotateAuthRequest
-	4,  // 19: krypton.v1.admin.rootkey.Service.RotateProviderKey:input_type -> krypton.v1.admin.rootkey.RotateProviderKeyRequest
-	6,  // 20: krypton.v1.admin.rootkey.Service.RemoveProvider:input_type -> krypton.v1.admin.rootkey.RemoveProviderRequest
-	1,  // 21: krypton.v1.admin.rootkey.Service.CreateProvider:output_type -> krypton.v1.admin.rootkey.CreateProviderResponse
-	3,  // 22: krypton.v1.admin.rootkey.Service.RotateAuth:output_type -> krypton.v1.admin.rootkey.RotateAuthResponse
-	5,  // 23: krypton.v1.admin.rootkey.Service.RotateProviderKey:output_type -> krypton.v1.admin.rootkey.RotateProviderKeyResponse
-	7,  // 24: krypton.v1.admin.rootkey.Service.RemoveProvider:output_type -> krypton.v1.admin.rootkey.RemoveProviderResponse
-	21, // [21:25] is the sub-list for method output_type
-	17, // [17:21] is the sub-list for method input_type
-	17, // [17:17] is the sub-list for extension type_name
-	17, // [17:17] is the sub-list for extension extendee
-	0,  // [0:17] is the sub-list for field type_name
+	18, // 15: krypton.v1.admin.rootkey.AwsKmsAuth.web_identity:type_name -> krypton.v1.admin.rootkey.AwsWebIdentityCredentials
+	20, // 16: krypton.v1.admin.rootkey.ProviderKey.test_provider:type_name -> krypton.v1.admin.rootkey.TestProviderKey
+	21, // 17: krypton.v1.admin.rootkey.ProviderKey.aws_kms:type_name -> krypton.v1.admin.rootkey.AwsKmsKey
+	0,  // 18: krypton.v1.admin.rootkey.Service.CreateProvider:input_type -> krypton.v1.admin.rootkey.CreateProviderRequest
+	2,  // 19: krypton.v1.admin.rootkey.Service.RotateAuth:input_type -> krypton.v1.admin.rootkey.RotateAuthRequest
+	4,  // 20: krypton.v1.admin.rootkey.Service.RotateProviderKey:input_type -> krypton.v1.admin.rootkey.RotateProviderKeyRequest
+	6,  // 21: krypton.v1.admin.rootkey.Service.RemoveProvider:input_type -> krypton.v1.admin.rootkey.RemoveProviderRequest
+	1,  // 22: krypton.v1.admin.rootkey.Service.CreateProvider:output_type -> krypton.v1.admin.rootkey.CreateProviderResponse
+	3,  // 23: krypton.v1.admin.rootkey.Service.RotateAuth:output_type -> krypton.v1.admin.rootkey.RotateAuthResponse
+	5,  // 24: krypton.v1.admin.rootkey.Service.RotateProviderKey:output_type -> krypton.v1.admin.rootkey.RotateProviderKeyResponse
+	7,  // 25: krypton.v1.admin.rootkey.Service.RemoveProvider:output_type -> krypton.v1.admin.rootkey.RemoveProviderResponse
+	22, // [22:26] is the sub-list for method output_type
+	18, // [18:22] is the sub-list for method input_type
+	18, // [18:18] is the sub-list for extension type_name
+	18, // [18:18] is the sub-list for extension extendee
+	0,  // [0:18] is the sub-list for field type_name
 }
 
 func init() { file_rootkey_proto_init() }
@@ -1350,8 +1451,9 @@ func file_rootkey_proto_init() {
 	file_rootkey_proto_msgTypes[15].OneofWrappers = []any{
 		(*AwsKmsAuth_Runtime)(nil),
 		(*AwsKmsAuth_Static)(nil),
+		(*AwsKmsAuth_WebIdentity)(nil),
 	}
-	file_rootkey_proto_msgTypes[18].OneofWrappers = []any{
+	file_rootkey_proto_msgTypes[19].OneofWrappers = []any{
 		(*ProviderKey_TestProvider)(nil),
 		(*ProviderKey_AwsKms)(nil),
 	}
@@ -1361,7 +1463,7 @@ func file_rootkey_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_rootkey_proto_rawDesc), len(file_rootkey_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   21,
+			NumMessages:   22,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
