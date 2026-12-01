@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"strconv"
 
 	"github.com/openkcm/orbital"
 	"google.golang.org/grpc/codes"
@@ -114,7 +115,8 @@ func (s *KeyService) ActivateKey(ctx context.Context, req *ActivateKeyRequest) (
 						},
 					},
 				},
-				Cascading: req.GetCascading(),
+				Cascading:      req.GetCascading(),
+				JobGroupLabels: jobGroupLabels(tenantID, keyID, req.GetCascading()),
 			})
 			if err != nil {
 				return err
@@ -174,8 +176,9 @@ func (s *KeyService) DeactivateKey(ctx context.Context, req *DeactivateKeyReques
 						},
 					},
 				},
-				Cascading: req.GetCascading(),
-				BottomUp:  true,
+				Cascading:      req.GetCascading(),
+				BottomUp:       true,
+				JobGroupLabels: jobGroupLabels(tenantID, keyID, req.GetCascading()),
 			})
 			if err != nil {
 				return err
@@ -227,8 +230,9 @@ func (s *KeyService) SuspendKey(ctx context.Context, req *SuspendKeyRequest) (*S
 						},
 					},
 				},
-				Cascading: req.GetCascading(),
-				BottomUp:  true,
+				Cascading:      req.GetCascading(),
+				JobGroupLabels: jobGroupLabels(tenantID, keyID, req.GetCascading()),
+				BottomUp:       true,
 			})
 			if err != nil {
 				return err
@@ -302,8 +306,9 @@ func (s *KeyService) CompromiseKey(ctx context.Context, req *CompromiseKeyReques
 						},
 					},
 				},
-				Cascading: req.GetCascading(),
-				BottomUp:  true,
+				Cascading:      req.GetCascading(),
+				JobGroupLabels: jobGroupLabels(tenantID, keyID, req.GetCascading()),
+				BottomUp:       true,
 			})
 			if err != nil {
 				return err
@@ -458,4 +463,12 @@ func mappedOrInternal(err error) error {
 		status.New(codes.Internal, "transaction failed"),
 		proto.Code_ERROR_CODE_RETRY,
 	)
+}
+
+func jobGroupLabels(tenantID, keyID string, isCascading bool) orbital.Labels {
+	return orbital.Labels{
+		actions.LabelKeyTargetType: actions.TargetType_TARGET_TYPE_KEY.String(),
+		actions.LabelKeyTargetID:   tenantID + ":" + keyID,
+		actions.LabelKeyCascading:  strconv.FormatBool(isCascading),
+	}
 }

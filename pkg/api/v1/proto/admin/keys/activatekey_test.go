@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"strconv"
 	"testing"
 	"uuid"
 
+	"github.com/openkcm/orbital"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/codes"
@@ -15,6 +17,7 @@ import (
 	"github.com/openkcm/krypton/internal/config"
 	"github.com/openkcm/krypton/internal/orchestrator"
 	"github.com/openkcm/krypton/pkg/api/v1/proto"
+	"github.com/openkcm/krypton/pkg/api/v1/proto/admin/actions"
 	keypb "github.com/openkcm/krypton/pkg/api/v1/proto/admin/keys"
 	"github.com/openkcm/krypton/pkg/model"
 	"github.com/openkcm/krypton/pkg/store"
@@ -573,6 +576,7 @@ func TestActivateKey(t *testing.T) {
 		assert.Equal(t, orchestrator.ActivateKey, spy.groups[0].Jobs[0].Type)
 		assertJobDataContainsKeys(t, spy.groups[0].Jobs[0].Data, key.ID)
 		assertJobDataTenantID(t, spy.groups[0].Jobs[0].Data, tenant.ID)
+		assert.Equal(t, jobGroupLabels(tenant.ID, key.ID, false), spy.groups[0].Labels)
 	})
 
 	t.Run("should activate 2 layers out of 3 and create 2 jobs", func(t *testing.T) {
@@ -640,6 +644,7 @@ func TestActivateKey(t *testing.T) {
 		for _, job := range spy.groups[0].Jobs {
 			assertJobDataTenantID(t, job.Data, tenant.ID)
 		}
+		assert.Equal(t, jobGroupLabels(tenant.ID, k0.ID, true), spy.groups[0].Labels)
 	})
 
 	t.Run("should activate full 3-layer tree with mixed starting states and cascading", func(t *testing.T) {
@@ -775,4 +780,12 @@ func (f *failingKeyTx) Transaction(ctx context.Context, fn store.TransactionFunc
 		stores.Keys = &stubKeyStateUpdater{Key: stores.Keys, err: f.err}
 		return fn(ctx, stores)
 	})
+}
+
+func jobGroupLabels(tenantID, keyID string, isCascading bool) orbital.Labels {
+	return orbital.Labels{
+		actions.LabelKeyTargetType: actions.TargetType_TARGET_TYPE_KEY.String(),
+		actions.LabelKeyTargetID:   tenantID + ":" + keyID,
+		actions.LabelKeyCascading:  strconv.FormatBool(isCascading),
+	}
 }

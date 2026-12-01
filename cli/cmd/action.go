@@ -12,13 +12,17 @@ import (
 
 	"github.com/openkcm/krypton/cli/output"
 	"github.com/openkcm/krypton/internal/clock"
+	"github.com/openkcm/krypton/internal/orchestrator"
 	"github.com/openkcm/krypton/pkg/api/v1/proto/admin/actions"
 	"github.com/openkcm/krypton/pkg/api/v1/proto/admin/keys"
 )
 
 var actionTypeLabels = map[actions.ActionType]string{
-	actions.ActionType_ANNOUNCE_KEY: "announce-key",
-	actions.ActionType_ACTIVATE_KEY: "activate-key",
+	actions.ActionType_ANNOUNCE_KEY:     orchestrator.AnnounceKey,
+	actions.ActionType_ACTIVATE_KEY:     orchestrator.ActivateKey,
+	actions.ActionType_SUSPEND_KEY:      orchestrator.SuspendKey,
+	actions.ActionType_DEACTIVATE_KEY:   orchestrator.DeactivateKey,
+	actions.ActionType_MARK_COMPROMISED: orchestrator.CompromiseKey,
 }
 
 func actionTypeLabel(t actions.ActionType) string {

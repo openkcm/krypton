@@ -531,6 +531,33 @@ func isJobFinished(t *testing.T, aCli actions.ActionServiceClient, jobID string)
 	}, 60*time.Second, 200*time.Millisecond)
 }
 
+// expectedAction represents the expected properties of an action for assertion.
+type expectedAction struct {
+	Type       actions.ActionType
+	TargetType actions.TargetType
+	TargetID   string
+	Cascading  bool
+}
+
+// assertAction retrieves the action by jobID and asserts that its properties match the expected values.
+func assertAction(
+	t *testing.T,
+	aCli actions.ActionServiceClient,
+	jobID string,
+	exp expectedAction,
+) {
+	t.Helper()
+	r, err := aCli.GetAction(t.Context(), &actions.GetActionRequest{
+		Id: jobID,
+	})
+	require.NoError(t, err)
+
+	assert.Equal(t, exp.Type, r.GetAction().GetType())
+	assert.Equal(t, exp.TargetType, r.GetAction().GetTargetType())
+	assert.Equal(t, exp.TargetID, r.GetAction().GetTargetId())
+	assert.Equal(t, exp.Cascading, r.GetAction().GetCascading())
+}
+
 // compromiseKey marks a key (and optionally its children) as compromised.
 func compromiseKey(t *testing.T, cli keys.KeyServiceClient, tenantID, keyID string, cascading bool) string {
 	t.Helper()

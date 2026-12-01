@@ -651,6 +651,8 @@ func TestDeactivateKey(t *testing.T) {
 		for _, job := range spy.groups[0].Jobs {
 			assertJobDataTenantID(t, job.Data, tenant.ID)
 		}
+
+		assert.Equal(t, jobGroupLabels(tenant.ID, k0.ID, true), spy.groups[0].Labels)
 	})
 
 	t.Run("should deactivate 2 layers out of 3 and create 2 jobs", func(t *testing.T) {
@@ -906,6 +908,8 @@ func TestDeactivateKey(t *testing.T) {
 		require.Len(t, spy.groups[0].Jobs, 1)
 		assertJobDataContainsKeys(t, spy.groups[0].Jobs[0].Data, root.ID)
 		assertJobDataTenantID(t, spy.groups[0].Jobs[0].Data, tenant.ID)
+
+		assert.Equal(t, jobGroupLabels(tenant.ID, root.ID, false), spy.groups[0].Labels)
 	})
 
 	t.Run("should deactivate multiple siblings in same layer into a single job with cascading", func(t *testing.T) {

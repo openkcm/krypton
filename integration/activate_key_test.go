@@ -150,6 +150,12 @@ func TestActivateKey_RegionLevel(t *testing.T) {
 		jobID := activateKeyCli(t, homeDir, rootsrv.listener.port, tenantID, k1rootID, false)
 		isJobFinished(t, aCli, jobID)
 		assertKeyStateAndStatus(t, kCli, tenantID, k1rootID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
+		assertAction(t, aCli, jobID, expectedAction{
+			Type:       actions.ActionType_ACTIVATE_KEY,
+			TargetType: actions.TargetType_TARGET_TYPE_KEY,
+			TargetID:   tenantID + ":" + k1rootID,
+			Cascading:  false,
+		})
 
 		k2apID := announceKey(t, kCli, &keys.AnnounceKeyRequest{
 			TenantId:   tenantID,
@@ -190,6 +196,13 @@ func TestActivateKey_RegionLevel(t *testing.T) {
 		// cascade-activate all children from k1 via CLI
 		jobID = activateKeyCli(t, homeDir, rootsrv.listener.port, tenantID, k1rootID, true)
 		isJobFinished(t, aCli, jobID)
+		assertAction(t, aCli, jobID, expectedAction{
+			Type:       actions.ActionType_ACTIVATE_KEY,
+			TargetType: actions.TargetType_TARGET_TYPE_KEY,
+			TargetID:   tenantID + ":" + k1rootID,
+			Cascading:  true,
+		})
+
 		assertKeyStateAndStatus(t, kCli, tenantID, k1rootID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
 		assertKeyStateAndStatus(t, kCli, tenantID, k2apID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
 		assertKeyStateAndStatus(t, kCli, tenantID, k2euID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
