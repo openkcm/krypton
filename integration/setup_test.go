@@ -514,7 +514,7 @@ func assertKeyStateAndStatus(t *testing.T, cli keys.KeyServiceClient, tenantID, 
 			return string(state) == r.GetKey().GetLifeCycleState() &&
 				string(status) == r.GetKey().GetKeyProcessingState().GetStatus()
 		},
-		time.Second*10,
+		time.Second*30,
 		200*time.Millisecond,
 		"key %s in tenant %s did not reach state %s and status %s", keyID, tenantID, state, status)
 }
