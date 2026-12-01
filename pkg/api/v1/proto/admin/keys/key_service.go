@@ -323,6 +323,93 @@ func (s *KeyService) CompromiseKey(ctx context.Context, req *CompromiseKeyReques
 	return &CompromiseKeyResponse{JobGroupId: group.ID.String()}, nil
 }
 
+func (s *KeyService) DestroyKey(ctx context.Context, req *DestroyKeyRequest) (*DestroyKeyResponse, error) {
+	tenantID := req.GetTenantId()
+	keyID := req.GetId()
+
+	if err := validator.ValidateKeyRequest(validator.KeyIdentifierInput{
+		TenantID: tenantID, KeyID: keyID,
+	}); err != nil {
+		return nil, proto.ErrDetailsWithCode(
+			status.New(codes.InvalidArgument, err.Error()),
+			proto.Code_ERROR_CODE_ABORT,
+		)
+	}
+
+	var group orbital.JobGroup
+	err := store.ChainTransaction(ctx, s.transactor,
+		validator.ValidateTenant(tenantID),
+		func(ctx context.Context, stores store.Stores) error {
+			grp, err := orchestrator.ApplyKeyAction(ctx, stores, s.preparer, orchestrator.ApplyKeyActionRequest{
+				TenantID:      tenantID,
+				KeyID:         keyID,
+				HandlerConfig: orchestrator.DestroyHandlerConfig(),
+				KeyFilters: []orchestrator.KeyFilter{
+					{
+						LifeCycleState: model.KeyLifeCyclePreActivation,
+						Status: []model.KeyProcessingStatus{
+							model.KeyProcessingCompleted,
+							model.KeyProcessingPending,
+							model.KeyProcessingFailed,
+						},
+					},
+					{
+						LifeCycleState: model.KeyLifeCycleActive,
+						Status: []model.KeyProcessingStatus{
+							model.KeyProcessingCompleted,
+							model.KeyProcessingPending,
+							model.KeyProcessingFailed,
+						},
+					},
+					{
+						LifeCycleState: model.KeyLifeCycleCompromised,
+						Status: []model.KeyProcessingStatus{
+							model.KeyProcessingCompleted,
+							model.KeyProcessingPending,
+							model.KeyProcessingFailed,
+						},
+					},
+					{
+						LifeCycleState: model.KeyLifeCycleDeactivated,
+						Status: []model.KeyProcessingStatus{
+							model.KeyProcessingCompleted,
+							model.KeyProcessingPending,
+							model.KeyProcessingFailed,
+						},
+					},
+					{
+						LifeCycleState: model.KeyLifeCycleSuspended,
+						Status: []model.KeyProcessingStatus{
+							model.KeyProcessingCompleted,
+							model.KeyProcessingPending,
+							model.KeyProcessingFailed,
+						},
+					},
+					{
+						LifeCycleState: model.KeyLifeCycleDestroyed,
+						Status: []model.KeyProcessingStatus{
+							model.KeyProcessingFailed,
+							model.KeyProcessingCompleted,
+						},
+					},
+				},
+				Cascading:      req.GetCascading(),
+				JobGroupLabels: jobGroupLabels(tenantID, keyID, req.GetCascading()),
+				BottomUp:       true,
+			})
+			if err != nil {
+				return err
+			}
+			group = grp
+			return nil
+		},
+	)
+	if err != nil {
+		return nil, mappedOrInternal(err)
+	}
+	return &DestroyKeyResponse{JobGroupId: group.ID.String()}, nil
+}
+
 func (s *KeyService) GetKey(ctx context.Context, req *GetKeyRequest) (*GetKeyResponse, error) {
 	key, err := s.keyStore.GetKeyByID(ctx, req.GetId(), req.GetTenantId())
 	if err != nil {

@@ -11,6 +11,7 @@ service KeyService {
   rpc DeactivateKey(DeactivateKeyRequest) returns (DeactivateKeyResponse);
   rpc SuspendKey(SuspendKeyRequest) returns (SuspendKeyResponse);
   rpc CompromiseKey(CompromiseKeyRequest) returns (CompromiseKeyResponse);
+  rpc DestroyKey(DestroyKeyRequest) returns (DestroyKeyResponse);
   rpc GetKey(GetKeyRequest) returns (GetKeyResponse);
   rpc GetParentKeys(GetParentKeysRequest) returns (GetParentKeysResponse);
   rpc GetDescendantKeys(GetDescendantKeysRequest) returns (GetDescendantKeysResponse);
@@ -77,6 +78,16 @@ message CompromiseKeyRequest {
 }
 
 message CompromiseKeyResponse {
+  string job_group_id = 1;
+}
+
+message DestroyKeyRequest {
+  string id = 1;
+  string tenant_id = 2;
+  bool cascading = 3;
+}
+
+message DestroyKeyResponse {
   string job_group_id = 1;
 }
 

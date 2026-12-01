@@ -638,6 +638,110 @@ func (x *CompromiseKeyResponse) GetJobGroupId() string {
 	return ""
 }
 
+type DestroyKeyRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	TenantId      string                 `protobuf:"bytes,2,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	Cascading     bool                   `protobuf:"varint,3,opt,name=cascading,proto3" json:"cascading,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DestroyKeyRequest) Reset() {
+	*x = DestroyKeyRequest{}
+	mi := &file_key_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DestroyKeyRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DestroyKeyRequest) ProtoMessage() {}
+
+func (x *DestroyKeyRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_key_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DestroyKeyRequest.ProtoReflect.Descriptor instead.
+func (*DestroyKeyRequest) Descriptor() ([]byte, []int) {
+	return file_key_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *DestroyKeyRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *DestroyKeyRequest) GetTenantId() string {
+	if x != nil {
+		return x.TenantId
+	}
+	return ""
+}
+
+func (x *DestroyKeyRequest) GetCascading() bool {
+	if x != nil {
+		return x.Cascading
+	}
+	return false
+}
+
+type DestroyKeyResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	JobGroupId    string                 `protobuf:"bytes,1,opt,name=job_group_id,json=jobGroupId,proto3" json:"job_group_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DestroyKeyResponse) Reset() {
+	*x = DestroyKeyResponse{}
+	mi := &file_key_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DestroyKeyResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DestroyKeyResponse) ProtoMessage() {}
+
+func (x *DestroyKeyResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_key_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DestroyKeyResponse.ProtoReflect.Descriptor instead.
+func (*DestroyKeyResponse) Descriptor() ([]byte, []int) {
+	return file_key_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *DestroyKeyResponse) GetJobGroupId() string {
+	if x != nil {
+		return x.JobGroupId
+	}
+	return ""
+}
+
 type SuspendKeyRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -649,7 +753,7 @@ type SuspendKeyRequest struct {
 
 func (x *SuspendKeyRequest) Reset() {
 	*x = SuspendKeyRequest{}
-	mi := &file_key_proto_msgTypes[10]
+	mi := &file_key_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -661,7 +765,7 @@ func (x *SuspendKeyRequest) String() string {
 func (*SuspendKeyRequest) ProtoMessage() {}
 
 func (x *SuspendKeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_key_proto_msgTypes[10]
+	mi := &file_key_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -674,7 +778,7 @@ func (x *SuspendKeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SuspendKeyRequest.ProtoReflect.Descriptor instead.
 func (*SuspendKeyRequest) Descriptor() ([]byte, []int) {
-	return file_key_proto_rawDescGZIP(), []int{10}
+	return file_key_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *SuspendKeyRequest) GetId() string {
@@ -707,7 +811,7 @@ type SuspendKeyResponse struct {
 
 func (x *SuspendKeyResponse) Reset() {
 	*x = SuspendKeyResponse{}
-	mi := &file_key_proto_msgTypes[11]
+	mi := &file_key_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -719,7 +823,7 @@ func (x *SuspendKeyResponse) String() string {
 func (*SuspendKeyResponse) ProtoMessage() {}
 
 func (x *SuspendKeyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_key_proto_msgTypes[11]
+	mi := &file_key_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -732,7 +836,7 @@ func (x *SuspendKeyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SuspendKeyResponse.ProtoReflect.Descriptor instead.
 func (*SuspendKeyResponse) Descriptor() ([]byte, []int) {
-	return file_key_proto_rawDescGZIP(), []int{11}
+	return file_key_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *SuspendKeyResponse) GetJobGroupId() string {
@@ -752,7 +856,7 @@ type GetKeyRequest struct {
 
 func (x *GetKeyRequest) Reset() {
 	*x = GetKeyRequest{}
-	mi := &file_key_proto_msgTypes[12]
+	mi := &file_key_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -764,7 +868,7 @@ func (x *GetKeyRequest) String() string {
 func (*GetKeyRequest) ProtoMessage() {}
 
 func (x *GetKeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_key_proto_msgTypes[12]
+	mi := &file_key_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -777,7 +881,7 @@ func (x *GetKeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetKeyRequest.ProtoReflect.Descriptor instead.
 func (*GetKeyRequest) Descriptor() ([]byte, []int) {
-	return file_key_proto_rawDescGZIP(), []int{12}
+	return file_key_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *GetKeyRequest) GetId() string {
@@ -803,7 +907,7 @@ type GetKeyResponse struct {
 
 func (x *GetKeyResponse) Reset() {
 	*x = GetKeyResponse{}
-	mi := &file_key_proto_msgTypes[13]
+	mi := &file_key_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -815,7 +919,7 @@ func (x *GetKeyResponse) String() string {
 func (*GetKeyResponse) ProtoMessage() {}
 
 func (x *GetKeyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_key_proto_msgTypes[13]
+	mi := &file_key_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -828,7 +932,7 @@ func (x *GetKeyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetKeyResponse.ProtoReflect.Descriptor instead.
 func (*GetKeyResponse) Descriptor() ([]byte, []int) {
-	return file_key_proto_rawDescGZIP(), []int{13}
+	return file_key_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *GetKeyResponse) GetKey() *Key {
@@ -848,7 +952,7 @@ type GetParentKeysRequest struct {
 
 func (x *GetParentKeysRequest) Reset() {
 	*x = GetParentKeysRequest{}
-	mi := &file_key_proto_msgTypes[14]
+	mi := &file_key_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -860,7 +964,7 @@ func (x *GetParentKeysRequest) String() string {
 func (*GetParentKeysRequest) ProtoMessage() {}
 
 func (x *GetParentKeysRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_key_proto_msgTypes[14]
+	mi := &file_key_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -873,7 +977,7 @@ func (x *GetParentKeysRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetParentKeysRequest.ProtoReflect.Descriptor instead.
 func (*GetParentKeysRequest) Descriptor() ([]byte, []int) {
-	return file_key_proto_rawDescGZIP(), []int{14}
+	return file_key_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *GetParentKeysRequest) GetId() string {
@@ -899,7 +1003,7 @@ type GetParentKeysResponse struct {
 
 func (x *GetParentKeysResponse) Reset() {
 	*x = GetParentKeysResponse{}
-	mi := &file_key_proto_msgTypes[15]
+	mi := &file_key_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -911,7 +1015,7 @@ func (x *GetParentKeysResponse) String() string {
 func (*GetParentKeysResponse) ProtoMessage() {}
 
 func (x *GetParentKeysResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_key_proto_msgTypes[15]
+	mi := &file_key_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -924,7 +1028,7 @@ func (x *GetParentKeysResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetParentKeysResponse.ProtoReflect.Descriptor instead.
 func (*GetParentKeysResponse) Descriptor() ([]byte, []int) {
-	return file_key_proto_rawDescGZIP(), []int{15}
+	return file_key_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *GetParentKeysResponse) GetKeys() []*Key {
@@ -944,7 +1048,7 @@ type GetDescendantKeysRequest struct {
 
 func (x *GetDescendantKeysRequest) Reset() {
 	*x = GetDescendantKeysRequest{}
-	mi := &file_key_proto_msgTypes[16]
+	mi := &file_key_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -956,7 +1060,7 @@ func (x *GetDescendantKeysRequest) String() string {
 func (*GetDescendantKeysRequest) ProtoMessage() {}
 
 func (x *GetDescendantKeysRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_key_proto_msgTypes[16]
+	mi := &file_key_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -969,7 +1073,7 @@ func (x *GetDescendantKeysRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetDescendantKeysRequest.ProtoReflect.Descriptor instead.
 func (*GetDescendantKeysRequest) Descriptor() ([]byte, []int) {
-	return file_key_proto_rawDescGZIP(), []int{16}
+	return file_key_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *GetDescendantKeysRequest) GetId() string {
@@ -995,7 +1099,7 @@ type KeyTree struct {
 
 func (x *KeyTree) Reset() {
 	*x = KeyTree{}
-	mi := &file_key_proto_msgTypes[17]
+	mi := &file_key_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1007,7 +1111,7 @@ func (x *KeyTree) String() string {
 func (*KeyTree) ProtoMessage() {}
 
 func (x *KeyTree) ProtoReflect() protoreflect.Message {
-	mi := &file_key_proto_msgTypes[17]
+	mi := &file_key_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1020,7 +1124,7 @@ func (x *KeyTree) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KeyTree.ProtoReflect.Descriptor instead.
 func (*KeyTree) Descriptor() ([]byte, []int) {
-	return file_key_proto_rawDescGZIP(), []int{17}
+	return file_key_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *KeyTree) GetKeys() []*Key {
@@ -1039,7 +1143,7 @@ type GetDescendantKeysResponse struct {
 
 func (x *GetDescendantKeysResponse) Reset() {
 	*x = GetDescendantKeysResponse{}
-	mi := &file_key_proto_msgTypes[18]
+	mi := &file_key_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1051,7 +1155,7 @@ func (x *GetDescendantKeysResponse) String() string {
 func (*GetDescendantKeysResponse) ProtoMessage() {}
 
 func (x *GetDescendantKeysResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_key_proto_msgTypes[18]
+	mi := &file_key_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1064,7 +1168,7 @@ func (x *GetDescendantKeysResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetDescendantKeysResponse.ProtoReflect.Descriptor instead.
 func (*GetDescendantKeysResponse) Descriptor() ([]byte, []int) {
-	return file_key_proto_rawDescGZIP(), []int{18}
+	return file_key_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *GetDescendantKeysResponse) GetKeyTree() []*KeyTree {
@@ -1091,7 +1195,7 @@ type ListKeysRequest struct {
 
 func (x *ListKeysRequest) Reset() {
 	*x = ListKeysRequest{}
-	mi := &file_key_proto_msgTypes[19]
+	mi := &file_key_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1103,7 +1207,7 @@ func (x *ListKeysRequest) String() string {
 func (*ListKeysRequest) ProtoMessage() {}
 
 func (x *ListKeysRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_key_proto_msgTypes[19]
+	mi := &file_key_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1116,7 +1220,7 @@ func (x *ListKeysRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListKeysRequest.ProtoReflect.Descriptor instead.
 func (*ListKeysRequest) Descriptor() ([]byte, []int) {
-	return file_key_proto_rawDescGZIP(), []int{19}
+	return file_key_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *ListKeysRequest) GetTenantId() string {
@@ -1192,7 +1296,7 @@ type ListKeysResponse struct {
 
 func (x *ListKeysResponse) Reset() {
 	*x = ListKeysResponse{}
-	mi := &file_key_proto_msgTypes[20]
+	mi := &file_key_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1204,7 +1308,7 @@ func (x *ListKeysResponse) String() string {
 func (*ListKeysResponse) ProtoMessage() {}
 
 func (x *ListKeysResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_key_proto_msgTypes[20]
+	mi := &file_key_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1217,7 +1321,7 @@ func (x *ListKeysResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListKeysResponse.ProtoReflect.Descriptor instead.
 func (*ListKeysResponse) Descriptor() ([]byte, []int) {
-	return file_key_proto_rawDescGZIP(), []int{20}
+	return file_key_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *ListKeysResponse) GetKeys() []*Key {
@@ -1295,6 +1399,13 @@ const file_key_proto_rawDesc = "" +
 	"\x15CompromiseKeyResponse\x12 \n" +
 	"\fjob_group_id\x18\x01 \x01(\tR\n" +
 	"jobGroupId\"^\n" +
+	"\x11DestroyKeyRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1b\n" +
+	"\ttenant_id\x18\x02 \x01(\tR\btenantId\x12\x1c\n" +
+	"\tcascading\x18\x03 \x01(\bR\tcascading\"6\n" +
+	"\x12DestroyKeyResponse\x12 \n" +
+	"\fjob_group_id\x18\x01 \x01(\tR\n" +
+	"jobGroupId\"^\n" +
 	"\x11SuspendKeyRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1b\n" +
 	"\ttenant_id\x18\x02 \x01(\tR\btenantId\x12\x1c\n" +
@@ -1335,7 +1446,7 @@ const file_key_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"Z\n" +
 	"\x10ListKeysResponse\x12.\n" +
 	"\x04keys\x18\x01 \x03(\v2\x1a.krypton.v1.admin.keys.KeyR\x04keys\x12\x16\n" +
-	"\x06cursor\x18\x02 \x01(\tR\x06cursor2\xab\a\n" +
+	"\x06cursor\x18\x02 \x01(\tR\x06cursor2\x8e\b\n" +
 	"\n" +
 	"KeyService\x12d\n" +
 	"\vAnnounceKey\x12).krypton.v1.admin.keys.AnnounceKeyRequest\x1a*.krypton.v1.admin.keys.AnnounceKeyResponse\x12d\n" +
@@ -1343,7 +1454,9 @@ const file_key_proto_rawDesc = "" +
 	"\rDeactivateKey\x12+.krypton.v1.admin.keys.DeactivateKeyRequest\x1a,.krypton.v1.admin.keys.DeactivateKeyResponse\x12a\n" +
 	"\n" +
 	"SuspendKey\x12(.krypton.v1.admin.keys.SuspendKeyRequest\x1a).krypton.v1.admin.keys.SuspendKeyResponse\x12j\n" +
-	"\rCompromiseKey\x12+.krypton.v1.admin.keys.CompromiseKeyRequest\x1a,.krypton.v1.admin.keys.CompromiseKeyResponse\x12U\n" +
+	"\rCompromiseKey\x12+.krypton.v1.admin.keys.CompromiseKeyRequest\x1a,.krypton.v1.admin.keys.CompromiseKeyResponse\x12a\n" +
+	"\n" +
+	"DestroyKey\x12(.krypton.v1.admin.keys.DestroyKeyRequest\x1a).krypton.v1.admin.keys.DestroyKeyResponse\x12U\n" +
 	"\x06GetKey\x12$.krypton.v1.admin.keys.GetKeyRequest\x1a%.krypton.v1.admin.keys.GetKeyResponse\x12j\n" +
 	"\rGetParentKeys\x12+.krypton.v1.admin.keys.GetParentKeysRequest\x1a,.krypton.v1.admin.keys.GetParentKeysResponse\x12v\n" +
 	"\x11GetDescendantKeys\x12/.krypton.v1.admin.keys.GetDescendantKeysRequest\x1a0.krypton.v1.admin.keys.GetDescendantKeysResponse\x12[\n" +
@@ -1361,7 +1474,7 @@ func file_key_proto_rawDescGZIP() []byte {
 	return file_key_proto_rawDescData
 }
 
-var file_key_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
+var file_key_proto_msgTypes = make([]protoimpl.MessageInfo, 26)
 var file_key_proto_goTypes = []any{
 	(*Key)(nil),                       // 0: krypton.v1.admin.keys.Key
 	(*KeyProcessingState)(nil),        // 1: krypton.v1.admin.keys.KeyProcessingState
@@ -1373,52 +1486,56 @@ var file_key_proto_goTypes = []any{
 	(*DeactivateKeyResponse)(nil),     // 7: krypton.v1.admin.keys.DeactivateKeyResponse
 	(*CompromiseKeyRequest)(nil),      // 8: krypton.v1.admin.keys.CompromiseKeyRequest
 	(*CompromiseKeyResponse)(nil),     // 9: krypton.v1.admin.keys.CompromiseKeyResponse
-	(*SuspendKeyRequest)(nil),         // 10: krypton.v1.admin.keys.SuspendKeyRequest
-	(*SuspendKeyResponse)(nil),        // 11: krypton.v1.admin.keys.SuspendKeyResponse
-	(*GetKeyRequest)(nil),             // 12: krypton.v1.admin.keys.GetKeyRequest
-	(*GetKeyResponse)(nil),            // 13: krypton.v1.admin.keys.GetKeyResponse
-	(*GetParentKeysRequest)(nil),      // 14: krypton.v1.admin.keys.GetParentKeysRequest
-	(*GetParentKeysResponse)(nil),     // 15: krypton.v1.admin.keys.GetParentKeysResponse
-	(*GetDescendantKeysRequest)(nil),  // 16: krypton.v1.admin.keys.GetDescendantKeysRequest
-	(*KeyTree)(nil),                   // 17: krypton.v1.admin.keys.KeyTree
-	(*GetDescendantKeysResponse)(nil), // 18: krypton.v1.admin.keys.GetDescendantKeysResponse
-	(*ListKeysRequest)(nil),           // 19: krypton.v1.admin.keys.ListKeysRequest
-	(*ListKeysResponse)(nil),          // 20: krypton.v1.admin.keys.ListKeysResponse
-	nil,                               // 21: krypton.v1.admin.keys.Key.LabelsEntry
-	nil,                               // 22: krypton.v1.admin.keys.AnnounceKeyRequest.LabelsEntry
-	nil,                               // 23: krypton.v1.admin.keys.ListKeysRequest.LabelsEntry
+	(*DestroyKeyRequest)(nil),         // 10: krypton.v1.admin.keys.DestroyKeyRequest
+	(*DestroyKeyResponse)(nil),        // 11: krypton.v1.admin.keys.DestroyKeyResponse
+	(*SuspendKeyRequest)(nil),         // 12: krypton.v1.admin.keys.SuspendKeyRequest
+	(*SuspendKeyResponse)(nil),        // 13: krypton.v1.admin.keys.SuspendKeyResponse
+	(*GetKeyRequest)(nil),             // 14: krypton.v1.admin.keys.GetKeyRequest
+	(*GetKeyResponse)(nil),            // 15: krypton.v1.admin.keys.GetKeyResponse
+	(*GetParentKeysRequest)(nil),      // 16: krypton.v1.admin.keys.GetParentKeysRequest
+	(*GetParentKeysResponse)(nil),     // 17: krypton.v1.admin.keys.GetParentKeysResponse
+	(*GetDescendantKeysRequest)(nil),  // 18: krypton.v1.admin.keys.GetDescendantKeysRequest
+	(*KeyTree)(nil),                   // 19: krypton.v1.admin.keys.KeyTree
+	(*GetDescendantKeysResponse)(nil), // 20: krypton.v1.admin.keys.GetDescendantKeysResponse
+	(*ListKeysRequest)(nil),           // 21: krypton.v1.admin.keys.ListKeysRequest
+	(*ListKeysResponse)(nil),          // 22: krypton.v1.admin.keys.ListKeysResponse
+	nil,                               // 23: krypton.v1.admin.keys.Key.LabelsEntry
+	nil,                               // 24: krypton.v1.admin.keys.AnnounceKeyRequest.LabelsEntry
+	nil,                               // 25: krypton.v1.admin.keys.ListKeysRequest.LabelsEntry
 }
 var file_key_proto_depIdxs = []int32{
-	21, // 0: krypton.v1.admin.keys.Key.labels:type_name -> krypton.v1.admin.keys.Key.LabelsEntry
+	23, // 0: krypton.v1.admin.keys.Key.labels:type_name -> krypton.v1.admin.keys.Key.LabelsEntry
 	1,  // 1: krypton.v1.admin.keys.Key.key_processing_state:type_name -> krypton.v1.admin.keys.KeyProcessingState
-	22, // 2: krypton.v1.admin.keys.AnnounceKeyRequest.labels:type_name -> krypton.v1.admin.keys.AnnounceKeyRequest.LabelsEntry
+	24, // 2: krypton.v1.admin.keys.AnnounceKeyRequest.labels:type_name -> krypton.v1.admin.keys.AnnounceKeyRequest.LabelsEntry
 	0,  // 3: krypton.v1.admin.keys.AnnounceKeyResponse.key:type_name -> krypton.v1.admin.keys.Key
 	0,  // 4: krypton.v1.admin.keys.GetKeyResponse.key:type_name -> krypton.v1.admin.keys.Key
 	0,  // 5: krypton.v1.admin.keys.GetParentKeysResponse.keys:type_name -> krypton.v1.admin.keys.Key
 	0,  // 6: krypton.v1.admin.keys.KeyTree.keys:type_name -> krypton.v1.admin.keys.Key
-	17, // 7: krypton.v1.admin.keys.GetDescendantKeysResponse.key_tree:type_name -> krypton.v1.admin.keys.KeyTree
-	23, // 8: krypton.v1.admin.keys.ListKeysRequest.labels:type_name -> krypton.v1.admin.keys.ListKeysRequest.LabelsEntry
+	19, // 7: krypton.v1.admin.keys.GetDescendantKeysResponse.key_tree:type_name -> krypton.v1.admin.keys.KeyTree
+	25, // 8: krypton.v1.admin.keys.ListKeysRequest.labels:type_name -> krypton.v1.admin.keys.ListKeysRequest.LabelsEntry
 	0,  // 9: krypton.v1.admin.keys.ListKeysResponse.keys:type_name -> krypton.v1.admin.keys.Key
 	2,  // 10: krypton.v1.admin.keys.KeyService.AnnounceKey:input_type -> krypton.v1.admin.keys.AnnounceKeyRequest
 	4,  // 11: krypton.v1.admin.keys.KeyService.ActivateKey:input_type -> krypton.v1.admin.keys.ActivateKeyRequest
 	6,  // 12: krypton.v1.admin.keys.KeyService.DeactivateKey:input_type -> krypton.v1.admin.keys.DeactivateKeyRequest
-	10, // 13: krypton.v1.admin.keys.KeyService.SuspendKey:input_type -> krypton.v1.admin.keys.SuspendKeyRequest
+	12, // 13: krypton.v1.admin.keys.KeyService.SuspendKey:input_type -> krypton.v1.admin.keys.SuspendKeyRequest
 	8,  // 14: krypton.v1.admin.keys.KeyService.CompromiseKey:input_type -> krypton.v1.admin.keys.CompromiseKeyRequest
-	12, // 15: krypton.v1.admin.keys.KeyService.GetKey:input_type -> krypton.v1.admin.keys.GetKeyRequest
-	14, // 16: krypton.v1.admin.keys.KeyService.GetParentKeys:input_type -> krypton.v1.admin.keys.GetParentKeysRequest
-	16, // 17: krypton.v1.admin.keys.KeyService.GetDescendantKeys:input_type -> krypton.v1.admin.keys.GetDescendantKeysRequest
-	19, // 18: krypton.v1.admin.keys.KeyService.ListKeys:input_type -> krypton.v1.admin.keys.ListKeysRequest
-	3,  // 19: krypton.v1.admin.keys.KeyService.AnnounceKey:output_type -> krypton.v1.admin.keys.AnnounceKeyResponse
-	5,  // 20: krypton.v1.admin.keys.KeyService.ActivateKey:output_type -> krypton.v1.admin.keys.ActivateKeyResponse
-	7,  // 21: krypton.v1.admin.keys.KeyService.DeactivateKey:output_type -> krypton.v1.admin.keys.DeactivateKeyResponse
-	11, // 22: krypton.v1.admin.keys.KeyService.SuspendKey:output_type -> krypton.v1.admin.keys.SuspendKeyResponse
-	9,  // 23: krypton.v1.admin.keys.KeyService.CompromiseKey:output_type -> krypton.v1.admin.keys.CompromiseKeyResponse
-	13, // 24: krypton.v1.admin.keys.KeyService.GetKey:output_type -> krypton.v1.admin.keys.GetKeyResponse
-	15, // 25: krypton.v1.admin.keys.KeyService.GetParentKeys:output_type -> krypton.v1.admin.keys.GetParentKeysResponse
-	18, // 26: krypton.v1.admin.keys.KeyService.GetDescendantKeys:output_type -> krypton.v1.admin.keys.GetDescendantKeysResponse
-	20, // 27: krypton.v1.admin.keys.KeyService.ListKeys:output_type -> krypton.v1.admin.keys.ListKeysResponse
-	19, // [19:28] is the sub-list for method output_type
-	10, // [10:19] is the sub-list for method input_type
+	10, // 15: krypton.v1.admin.keys.KeyService.DestroyKey:input_type -> krypton.v1.admin.keys.DestroyKeyRequest
+	14, // 16: krypton.v1.admin.keys.KeyService.GetKey:input_type -> krypton.v1.admin.keys.GetKeyRequest
+	16, // 17: krypton.v1.admin.keys.KeyService.GetParentKeys:input_type -> krypton.v1.admin.keys.GetParentKeysRequest
+	18, // 18: krypton.v1.admin.keys.KeyService.GetDescendantKeys:input_type -> krypton.v1.admin.keys.GetDescendantKeysRequest
+	21, // 19: krypton.v1.admin.keys.KeyService.ListKeys:input_type -> krypton.v1.admin.keys.ListKeysRequest
+	3,  // 20: krypton.v1.admin.keys.KeyService.AnnounceKey:output_type -> krypton.v1.admin.keys.AnnounceKeyResponse
+	5,  // 21: krypton.v1.admin.keys.KeyService.ActivateKey:output_type -> krypton.v1.admin.keys.ActivateKeyResponse
+	7,  // 22: krypton.v1.admin.keys.KeyService.DeactivateKey:output_type -> krypton.v1.admin.keys.DeactivateKeyResponse
+	13, // 23: krypton.v1.admin.keys.KeyService.SuspendKey:output_type -> krypton.v1.admin.keys.SuspendKeyResponse
+	9,  // 24: krypton.v1.admin.keys.KeyService.CompromiseKey:output_type -> krypton.v1.admin.keys.CompromiseKeyResponse
+	11, // 25: krypton.v1.admin.keys.KeyService.DestroyKey:output_type -> krypton.v1.admin.keys.DestroyKeyResponse
+	15, // 26: krypton.v1.admin.keys.KeyService.GetKey:output_type -> krypton.v1.admin.keys.GetKeyResponse
+	17, // 27: krypton.v1.admin.keys.KeyService.GetParentKeys:output_type -> krypton.v1.admin.keys.GetParentKeysResponse
+	20, // 28: krypton.v1.admin.keys.KeyService.GetDescendantKeys:output_type -> krypton.v1.admin.keys.GetDescendantKeysResponse
+	22, // 29: krypton.v1.admin.keys.KeyService.ListKeys:output_type -> krypton.v1.admin.keys.ListKeysResponse
+	20, // [20:30] is the sub-list for method output_type
+	10, // [10:20] is the sub-list for method input_type
 	10, // [10:10] is the sub-list for extension type_name
 	10, // [10:10] is the sub-list for extension extendee
 	0,  // [0:10] is the sub-list for field type_name
@@ -1435,7 +1552,7 @@ func file_key_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_key_proto_rawDesc), len(file_key_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   24,
+			NumMessages:   26,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
