@@ -7,6 +7,7 @@ import (
 
 	"github.com/openkcm/orbital"
 
+	"github.com/openkcm/krypton/internal/keyoperator"
 	"github.com/openkcm/krypton/pkg/model"
 	"github.com/openkcm/krypton/pkg/store"
 )
@@ -39,7 +40,28 @@ func ApplyRotation(ctx context.Context, stores store.Stores, preparer JobGroupPr
 		return orbital.JobGroup{}, fmt.Errorf("%w: no actionable keys found", ErrNoEligibleKeys)
 	}
 
+	if err := markRotationParents(ctx, stores, layers); err != nil {
+		return orbital.JobGroup{}, err
+	}
+
 	return preparer.PrepareJobGroup(ctx, orbital.NewJobGroup(RotateKey, jobs...))
+}
+
+func markRotationParents(ctx context.Context, stores store.Stores, layers []store.ParentChildKeyLayer) error {
+	for _, layer := range layers {
+		for _, key := range layer.Parents {
+			err := keyoperator.UpdateKeyState(key.TenantID, key.ID, keyoperator.Transition{
+				FromLifeCycle:  []model.KeyLifeCycleState{model.KeyLifeCycleActive},
+				ToLifeCycle:    model.KeyLifeCycleActive,
+				FromProcessing: []model.KeyProcessingStatus{model.KeyProcessingCompleted},
+				ToProcessing:   model.KeyProcessingRotating,
+			})(ctx, stores)
+			if err != nil {
+				return fmt.Errorf("claiming key %s for rotation: %w", key.ID, err)
+			}
+		}
+	}
+	return nil
 }
 
 // prepareRotationJobs rotates each parent layer before resealing its children.

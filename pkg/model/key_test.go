@@ -20,6 +20,11 @@ func TestIsKnownKeyStatus(t *testing.T) {
 			want:   true,
 		},
 		{
+			name:   "rotating is known",
+			status: model.KeyProcessingRotating,
+			want:   true,
+		},
+		{
 			name:   "in-progress is known",
 			status: model.KeyProcessingInProgress,
 			want:   true,

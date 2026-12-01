@@ -32,6 +32,7 @@ type KeyProcessingStatus string
 
 const (
 	KeyProcessingPending    KeyProcessingStatus = "pending"
+	KeyProcessingRotating   KeyProcessingStatus = "rotating"
 	KeyProcessingInProgress KeyProcessingStatus = "in-progress"
 	KeyProcessingCompleted  KeyProcessingStatus = "completed"
 	KeyProcessingFailed     KeyProcessingStatus = "failed"
@@ -39,6 +40,7 @@ const (
 
 var allKeyStatus = map[KeyProcessingStatus]struct{}{
 	KeyProcessingPending:    {},
+	KeyProcessingRotating:   {},
 	KeyProcessingInProgress: {},
 	KeyProcessingCompleted:  {},
 	KeyProcessingFailed:     {},
