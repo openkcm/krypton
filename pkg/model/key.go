@@ -31,10 +31,12 @@ type KeyProcessingState struct {
 type KeyProcessingStatus string
 
 const (
-	KeyProcessingPending    KeyProcessingStatus = "pending"
+	KeyProcessingPending   KeyProcessingStatus = "pending"
+	KeyProcessingCompleted KeyProcessingStatus = "completed"
+	KeyProcessingFailed    KeyProcessingStatus = "failed"
+	// TODO: needs to remove this InProgress status, this needs to changed for the announce-key
+
 	KeyProcessingInProgress KeyProcessingStatus = "in-progress"
-	KeyProcessingCompleted  KeyProcessingStatus = "completed"
-	KeyProcessingFailed     KeyProcessingStatus = "failed"
 )
 
 var allKeyStatus = map[KeyProcessingStatus]struct{}{
@@ -42,6 +44,14 @@ var allKeyStatus = map[KeyProcessingStatus]struct{}{
 	KeyProcessingInProgress: {},
 	KeyProcessingCompleted:  {},
 	KeyProcessingFailed:     {},
+}
+
+func AllProcessingStates() []KeyProcessingStatus {
+	return []KeyProcessingStatus{
+		KeyProcessingCompleted,
+		KeyProcessingPending,
+		KeyProcessingFailed,
+	}
 }
 
 func (s KeyProcessingStatus) IsOneOf(statuses ...KeyProcessingStatus) bool {

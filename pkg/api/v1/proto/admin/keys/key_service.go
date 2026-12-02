@@ -169,11 +169,7 @@ func (s *KeyService) DeactivateKey(ctx context.Context, req *DeactivateKeyReques
 					},
 					{
 						LifeCycleState: model.KeyLifeCycleSuspended,
-						Status: []model.KeyProcessingStatus{
-							model.KeyProcessingCompleted,
-							model.KeyProcessingPending,
-							model.KeyProcessingFailed,
-						},
+						Status:         model.AllProcessingStates(),
 					},
 				},
 				Cascading:      req.GetCascading(),
@@ -291,19 +287,11 @@ func (s *KeyService) CompromiseKey(ctx context.Context, req *CompromiseKeyReques
 					},
 					{
 						LifeCycleState: model.KeyLifeCycleDeactivated,
-						Status: []model.KeyProcessingStatus{
-							model.KeyProcessingCompleted,
-							model.KeyProcessingPending,
-							model.KeyProcessingFailed,
-						},
+						Status:         model.AllProcessingStates(),
 					},
 					{
 						LifeCycleState: model.KeyLifeCycleSuspended,
-						Status: []model.KeyProcessingStatus{
-							model.KeyProcessingCompleted,
-							model.KeyProcessingPending,
-							model.KeyProcessingFailed,
-						},
+						Status:         model.AllProcessingStates(),
 					},
 				},
 				Cascading:      req.GetCascading(),
@@ -347,43 +335,23 @@ func (s *KeyService) DestroyKey(ctx context.Context, req *DestroyKeyRequest) (*D
 				KeyFilters: []orchestrator.KeyFilter{
 					{
 						LifeCycleState: model.KeyLifeCyclePreActivation,
-						Status: []model.KeyProcessingStatus{
-							model.KeyProcessingCompleted,
-							model.KeyProcessingPending,
-							model.KeyProcessingFailed,
-						},
+						Status:         model.AllProcessingStates(),
 					},
 					{
 						LifeCycleState: model.KeyLifeCycleActive,
-						Status: []model.KeyProcessingStatus{
-							model.KeyProcessingCompleted,
-							model.KeyProcessingPending,
-							model.KeyProcessingFailed,
-						},
+						Status:         model.AllProcessingStates(),
 					},
 					{
 						LifeCycleState: model.KeyLifeCycleCompromised,
-						Status: []model.KeyProcessingStatus{
-							model.KeyProcessingCompleted,
-							model.KeyProcessingPending,
-							model.KeyProcessingFailed,
-						},
+						Status:         model.AllProcessingStates(),
 					},
 					{
 						LifeCycleState: model.KeyLifeCycleDeactivated,
-						Status: []model.KeyProcessingStatus{
-							model.KeyProcessingCompleted,
-							model.KeyProcessingPending,
-							model.KeyProcessingFailed,
-						},
+						Status:         model.AllProcessingStates(),
 					},
 					{
 						LifeCycleState: model.KeyLifeCycleSuspended,
-						Status: []model.KeyProcessingStatus{
-							model.KeyProcessingCompleted,
-							model.KeyProcessingPending,
-							model.KeyProcessingFailed,
-						},
+						Status:         model.AllProcessingStates(),
 					},
 					{
 						LifeCycleState: model.KeyLifeCycleDestroyed,
