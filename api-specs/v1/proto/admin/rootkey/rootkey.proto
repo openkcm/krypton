@@ -105,6 +105,7 @@ message AwsKmsAuth {
   oneof credential_source {
     AwsRuntimeCredentials runtime = 3;
     AwsStaticCredentials static = 4;
+    AwsWebIdentityCredentials web_identity = 5;
   }
 }
 
@@ -113,6 +114,14 @@ message AwsRuntimeCredentials {}
 message AwsStaticCredentials {
   string access_key_id = 1;
   string secret_access_key = 2; 
+}
+
+message AwsWebIdentityCredentials {
+  string token_endpoint = 1;
+  string client_id = 2;
+  string client_secret = 3;
+  string scope = 4;
+  string audience = 5;
 }
 
 message ProviderKey {
