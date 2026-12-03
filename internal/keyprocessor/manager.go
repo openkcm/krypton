@@ -75,6 +75,15 @@ type ResealSecretRequest struct {
 // ResealSecretResponse is returned after key material is successfully resealed.
 type ResealSecretResponse struct{}
 
+// DeleteVaultSecretRequest identifies the key version to delete from the vault.
+type DeleteVaultSecretRequest struct {
+	KeyVersion model.KeyVersion
+	KeyKind    model.KeyKind
+}
+
+// DeleteVaultSecretResponse is returned after key material is successfully deleted from the vault.
+type DeleteVaultSecretResponse struct{}
+
 // NewManager constructs a Manager by resolving the root sealer and building
 // a processor for each non-root key kind defined in the hierarchy.
 func NewManager(ctx context.Context, cfg ManagerConfig) (*Manager, error) {
@@ -130,13 +139,30 @@ func (m *Manager) GenerateAndSealSecret(ctx context.Context, req GenerateAndSeal
 	return GenerateAndSealSecretResponse{}, err
 }
 
+// DeleteVaultSecret deletes the secret for the given key version from the vault.
+func (m *Manager) DeleteVaultSecret(ctx context.Context, req DeleteVaultSecretRequest) (DeleteVaultSecretResponse, error) {
+	proc, ok := m.processors[req.KeyKind]
+	if !ok {
+		return DeleteVaultSecretResponse{}, fmt.Errorf("%w: key kind %s", ErrProcessorNotFound, req.KeyKind)
+	}
+
+	_, err := proc.deleteSecret(ctx, deleteSecretRequest{
+		KeyVersion: req.KeyVersion,
+	})
+	if err != nil {
+		return DeleteVaultSecretResponse{}, fmt.Errorf("deleting vault secret for key %s version %d: %w",
+			req.KeyVersion.KeyID, req.KeyVersion.Version, err)
+	}
+	return DeleteVaultSecretResponse{}, nil
+}
+
 // ResealSecret stores existing key material as a new revision sealed by a newer parent key version.
-func (km *Manager) ResealSecret(ctx context.Context, req ResealSecretRequest) (ResealSecretResponse, error) {
+func (m *Manager) ResealSecret(ctx context.Context, req ResealSecretRequest) (ResealSecretResponse, error) {
 	if err := validateResealRequest(req); err != nil {
 		return ResealSecretResponse{}, err
 	}
 
-	proc, ok := km.processors[req.KeyKind]
+	proc, ok := m.processors[req.KeyKind]
 	if !ok {
 		return ResealSecretResponse{}, fmt.Errorf("%w: key kind %s", ErrProcessorNotFound, req.KeyKind)
 	}
@@ -165,8 +191,8 @@ type ExportSecretRequest struct {
 
 // ExportSecret returns the plaintext key material for an active key's usable
 // version. The returned Secret.Data is caller-owned and must be destroyed.
-func (km *Manager) ExportSecret(ctx context.Context, req ExportSecretRequest) (cryptor.Secret, error) {
-	_, sec, err := km.resolveProcessorAndSecret(ctx, req.TenantID, req.KeyID, req.KeyVersion)
+func (m *Manager) ExportSecret(ctx context.Context, req ExportSecretRequest) (cryptor.Secret, error) {
+	_, sec, err := m.resolveProcessorAndSecret(ctx, req.TenantID, req.KeyID, req.KeyVersion)
 	return sec, err
 }
 
@@ -186,12 +212,12 @@ type DescribeKeyResponse struct {
 
 // DescribeKey returns metadata for an active key's usable version without
 // unsealing any material. KeyVersion 0 resolves the latest usable version.
-func (km *Manager) DescribeKey(ctx context.Context, req DescribeKeyRequest) (DescribeKeyResponse, error) {
-	key, kv, err := km.resolveActiveKey(ctx, req.TenantID, req.KeyID, req.KeyVersion)
+func (m *Manager) DescribeKey(ctx context.Context, req DescribeKeyRequest) (DescribeKeyResponse, error) {
+	key, kv, err := m.resolveActiveKey(ctx, req.TenantID, req.KeyID, req.KeyVersion)
 	if err != nil {
 		return DescribeKeyResponse{}, err
 	}
-	alg, ok := km.algorithms[key.Kind]
+	alg, ok := m.algorithms[key.Kind]
 	if !ok {
 		return DescribeKeyResponse{}, fmt.Errorf("%w: key kind %s", ErrProcessorNotFound, key.Kind)
 	}
@@ -200,13 +226,13 @@ func (km *Manager) DescribeKey(ctx context.Context, req DescribeKeyRequest) (Des
 
 // resolveActiveKey resolves a usable key version and its key record, requiring
 // the key to be in the active lifecycle state.
-func (km *Manager) resolveActiveKey(ctx context.Context, tenantID, keyID string, version int) (*model.Key, model.KeyVersion, error) {
-	kv, err := km.resolveUsableKeyVersion(ctx, tenantID, keyID, version)
+func (m *Manager) resolveActiveKey(ctx context.Context, tenantID, keyID string, version int) (*model.Key, model.KeyVersion, error) {
+	kv, err := m.resolveUsableKeyVersion(ctx, tenantID, keyID, version)
 	if err != nil {
 		return nil, model.KeyVersion{}, err
 	}
 
-	key, err := km.store.GetKeyByID(ctx, keyID, tenantID)
+	key, err := m.store.GetKeyByID(ctx, keyID, tenantID)
 	if err != nil {
 		return nil, model.KeyVersion{}, err
 	}
@@ -218,12 +244,12 @@ func (km *Manager) resolveActiveKey(ctx context.Context, tenantID, keyID string,
 
 // resolveProcessorAndSecret resolves a usable key version, checks the key
 // lifecycle, and unseals its secret via the processor for the key's kind.
-func (km *Manager) resolveProcessorAndSecret(ctx context.Context, tenantID, keyID string, version int) (processor, cryptor.Secret, error) {
-	key, kv, err := km.resolveActiveKey(ctx, tenantID, keyID, version)
+func (m *Manager) resolveProcessorAndSecret(ctx context.Context, tenantID, keyID string, version int) (processor, cryptor.Secret, error) {
+	key, kv, err := m.resolveActiveKey(ctx, tenantID, keyID, version)
 	if err != nil {
 		return processor{}, cryptor.Secret{}, err
 	}
-	proc, ok := km.processors[key.Kind]
+	proc, ok := m.processors[key.Kind]
 	if !ok {
 		return processor{}, cryptor.Secret{}, fmt.Errorf("%w: key kind %s", ErrProcessorNotFound, key.Kind)
 	}
@@ -236,11 +262,11 @@ func (km *Manager) resolveProcessorAndSecret(ctx context.Context, tenantID, keyI
 }
 
 // Seal validates the key lifecycle, resolves the key version and its secret to encrypt the plaintext.
-func (km *Manager) Seal(ctx context.Context, req sealer.SealRequest) (sealer.SealResponse, error) {
+func (m *Manager) Seal(ctx context.Context, req sealer.SealRequest) (sealer.SealResponse, error) {
 	if req.KeyVersion == 0 {
 		return sealer.SealResponse{}, ErrKeyVersionRequired
 	}
-	proc, sec, err := km.resolveProcessorAndSecret(ctx, req.TenantID, req.KeyID, req.KeyVersion)
+	proc, sec, err := m.resolveProcessorAndSecret(ctx, req.TenantID, req.KeyID, req.KeyVersion)
 	if err != nil {
 		return sealer.SealResponse{}, err
 	}
@@ -261,11 +287,11 @@ func (km *Manager) Seal(ctx context.Context, req sealer.SealRequest) (sealer.Sea
 }
 
 // Unseal validates the key lifecycle, resolves the key version and its secret to decrypt the ciphertext.
-func (km *Manager) Unseal(ctx context.Context, req sealer.UnsealRequest) (sealer.UnsealResponse, error) {
+func (m *Manager) Unseal(ctx context.Context, req sealer.UnsealRequest) (sealer.UnsealResponse, error) {
 	if req.KeyVersion == 0 {
 		return sealer.UnsealResponse{}, ErrKeyVersionRequired
 	}
-	proc, sec, err := km.resolveProcessorAndSecret(ctx, req.TenantID, req.KeyID, req.KeyVersion)
+	proc, sec, err := m.resolveProcessorAndSecret(ctx, req.TenantID, req.KeyID, req.KeyVersion)
 	if err != nil {
 		return sealer.UnsealResponse{}, err
 	}
@@ -330,7 +356,7 @@ func resolveLocalParent(ctx context.Context, cfg ManagerConfig, mgr *Manager, ki
 // resolveUsableKeyVersion returns the highest usable revision of version, or
 // the most recently created usable version when version is empty. Rotation
 // work must replace the latter with an explicit current-version marker.
-func (km *Manager) resolveUsableKeyVersion(ctx context.Context, tenantID, keyID string, version int) (model.KeyVersion, error) {
+func (m *Manager) resolveUsableKeyVersion(ctx context.Context, tenantID, keyID string, version int) (model.KeyVersion, error) {
 	orderBy := []store.KeyVersionOrder{store.KeyVersionOrderRevisionDesc}
 	if version == 0 {
 		orderBy = []store.KeyVersionOrder{
@@ -338,7 +364,7 @@ func (km *Manager) resolveUsableKeyVersion(ctx context.Context, tenantID, keyID 
 			store.KeyVersionOrderRevisionDesc,
 		}
 	}
-	result, err := km.versionStore.ListKeyVersions(ctx, store.ListKeyVersionsQuery{
+	result, err := m.versionStore.ListKeyVersions(ctx, store.ListKeyVersionsQuery{
 		TenantID:        tenantID,
 		KeyID:           keyID,
 		Version:         version,

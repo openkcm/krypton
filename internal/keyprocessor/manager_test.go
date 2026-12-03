@@ -1554,6 +1554,152 @@ func TestGenerateAndSealSecret(t *testing.T) {
 	})
 }
 
+func TestDeleteVaultSecret(t *testing.T) {
+	t.Run("should delete already existing secret from the vault successfully", func(t *testing.T) {
+		// given
+		ps := setupParent(t)
+		processor := keyprocessor.NewProcessor(newTestSecretGen(), newTestCryptor(), newTestSealer(t), ps.sealer, newTestVault(t))
+		mgr := keyprocessor.NewTestManager(nil, nil, map[model.KeyKind]keyprocessor.Processor{ps.parentKey.Kind: *processor})
+
+		childKV := model.NewKeyVersion(ps.tenantID, uuid.New().String(), 1, &ps.parentKey.ID, &ps.parentVer)
+
+		// creating a secret in the vault for the child key version before deletion
+		_, err := mgr.GenerateAndSealSecret(t.Context(), keyprocessor.GenerateAndSealSecretRequest{
+			KeyVersion: childKV,
+			AAD:        []byte{},
+			KeyKind:    ps.parentKey.Kind,
+		})
+		require.NoError(t, err)
+
+		// verifying if the secret is present in the vault before deletion
+		secret, err := processor.ResolveSecret(t.Context(), childKV)
+		require.NoError(t, err)
+		assert.NotNil(t, secret.Data)
+		require.NoError(t, secret.Data.Destroy())
+
+		// when
+		resp, err := mgr.DeleteVaultSecret(t.Context(), keyprocessor.DeleteVaultSecretRequest{
+			KeyVersion: childKV,
+			KeyKind:    ps.parentKey.Kind,
+		})
+
+		// then
+		assert.NoError(t, err)
+		assert.Equal(t, keyprocessor.DeleteVaultSecretResponse{}, resp)
+
+		// verifying if the secret is deleted from the vault
+		_, err = processor.ResolveSecret(t.Context(), childKV)
+		assert.Error(t, err)
+	})
+	t.Run("should succeed when deleting an already deleted secret", func(t *testing.T) {
+		// given
+		ps := setupParent(t)
+		processor := keyprocessor.NewProcessor(newTestSecretGen(), newTestCryptor(), newTestSealer(t), ps.sealer, newTestVault(t))
+		mgr := keyprocessor.NewTestManager(nil, nil, map[model.KeyKind]keyprocessor.Processor{ps.parentKey.Kind: *processor})
+
+		childKV := model.NewKeyVersion(ps.tenantID, uuid.New().String(), 1, &ps.parentKey.ID, &ps.parentVer)
+
+		_, err := mgr.GenerateAndSealSecret(t.Context(), keyprocessor.GenerateAndSealSecretRequest{
+			KeyVersion: childKV,
+			AAD:        []byte{},
+			KeyKind:    ps.parentKey.Kind,
+		})
+		require.NoError(t, err)
+
+		// first deletion
+		_, err = mgr.DeleteVaultSecret(t.Context(), keyprocessor.DeleteVaultSecretRequest{
+			KeyVersion: childKV,
+			KeyKind:    ps.parentKey.Kind,
+		})
+		require.NoError(t, err)
+
+		// when — second deletion of the same secret
+		resp, err := mgr.DeleteVaultSecret(t.Context(), keyprocessor.DeleteVaultSecretRequest{
+			KeyVersion: childKV,
+			KeyKind:    ps.parentKey.Kind,
+		})
+
+		// then
+		assert.NoError(t, err)
+		assert.Equal(t, keyprocessor.DeleteVaultSecretResponse{}, resp)
+	})
+
+	t.Run("should delete one version without affecting another", func(t *testing.T) {
+		// given
+		ps := setupParent(t)
+		processor := keyprocessor.NewProcessor(newTestSecretGen(), newTestCryptor(), newTestSealer(t), ps.sealer, newTestVault(t))
+		mgr := keyprocessor.NewTestManager(nil, nil, map[model.KeyKind]keyprocessor.Processor{ps.parentKey.Kind: *processor})
+
+		keyID := uuid.New().String()
+		kv1 := model.NewKeyVersion(ps.tenantID, keyID, 1, &ps.parentKey.ID, &ps.parentVer)
+		kv2 := model.NewKeyVersion(ps.tenantID, keyID, 2, &ps.parentKey.ID, &ps.parentVer)
+
+		for _, kv := range []model.KeyVersion{kv1, kv2} {
+			_, err := mgr.GenerateAndSealSecret(t.Context(), keyprocessor.GenerateAndSealSecretRequest{
+				KeyVersion: kv,
+				AAD:        []byte{},
+				KeyKind:    ps.parentKey.Kind,
+			})
+			require.NoError(t, err)
+		}
+
+		// when — delete only version 1
+		resp, err := mgr.DeleteVaultSecret(t.Context(), keyprocessor.DeleteVaultSecretRequest{
+			KeyVersion: kv1,
+			KeyKind:    ps.parentKey.Kind,
+		})
+
+		// then
+		assert.NoError(t, err)
+		assert.Equal(t, keyprocessor.DeleteVaultSecretResponse{}, resp)
+
+		_, err = processor.ResolveSecret(t.Context(), kv1)
+		assert.Error(t, err)
+
+		secret, err := processor.ResolveSecret(t.Context(), kv2)
+		require.NoError(t, err)
+		assert.NotNil(t, secret.Data)
+		require.NoError(t, secret.Data.Destroy())
+	})
+
+	t.Run("should delete non existing secret from the vault successfully", func(t *testing.T) {
+		// given
+		ps := setupParent(t)
+		processor := keyprocessor.NewProcessor(newTestSecretGen(), newTestCryptor(), newTestSealer(t), ps.sealer, newTestVault(t))
+		mgr := keyprocessor.NewTestManager(nil, nil, map[model.KeyKind]keyprocessor.Processor{ps.parentKey.Kind: *processor})
+
+		childKV := model.NewKeyVersion(ps.tenantID, uuid.New().String(), 1, &ps.parentKey.ID, &ps.parentVer)
+
+		// when
+		resp, err := mgr.DeleteVaultSecret(t.Context(), keyprocessor.DeleteVaultSecretRequest{
+			KeyVersion: childKV,
+			KeyKind:    ps.parentKey.Kind,
+		})
+
+		// then
+		assert.NoError(t, err)
+		assert.Equal(t, keyprocessor.DeleteVaultSecretResponse{}, resp)
+	})
+	t.Run("should return error if the processor is not found for the key kind", func(t *testing.T) {
+		// given
+		ps := setupParent(t)
+		processor := keyprocessor.NewProcessor(newTestSecretGen(), newTestCryptor(), newTestSealer(t), ps.sealer, newTestVault(t))
+		mgr := keyprocessor.NewTestManager(nil, nil, map[model.KeyKind]keyprocessor.Processor{ps.parentKey.Kind: *processor})
+
+		childKV := model.NewKeyVersion(ps.tenantID, uuid.New().String(), 1, &ps.parentKey.ID, &ps.parentVer)
+
+		// when
+		resp, err := mgr.DeleteVaultSecret(t.Context(), keyprocessor.DeleteVaultSecretRequest{
+			KeyVersion: childKV,
+			KeyKind:    model.KeyKind("unknown"),
+		})
+
+		// then
+		assert.ErrorIs(t, err, keyprocessor.ErrProcessorNotFound)
+		assert.Equal(t, keyprocessor.DeleteVaultSecretResponse{}, resp)
+	})
+}
+
 func TestManagerResealSecret(t *testing.T) {
 	t.Run("should reject invalid requests", func(t *testing.T) {
 		tests := []struct {

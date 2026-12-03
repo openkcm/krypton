@@ -31,7 +31,7 @@ func NewService(t store.Transactor, manager *keyprocessor.Manager) *Service {
 	}
 }
 
-func (s *Service) UpsertKeyVersion(ctx context.Context, req *UpsertKeyVersionRequest) (*UpsertKeyVersionResponse, error) {
+func (m *Service) UpsertKeyVersion(ctx context.Context, req *UpsertKeyVersionRequest) (*UpsertKeyVersionResponse, error) {
 	err := validator.ValidateUpsertKeyVersionRequest(validator.UpsertKeyVersionInput{
 		TenantID:         req.GetTenantId(),
 		KeyID:            req.GetKeyId(),
@@ -55,43 +55,68 @@ func (s *Service) UpsertKeyVersion(ctx context.Context, req *UpsertKeyVersionReq
 		)
 	}
 
-	rkv := newKeyVersion(req)
-	err = store.ChainTransaction(ctx, s.transactor,
-		validateTenant(rkv.TenantID),
+	nkv := newKeyVersion(req)
+	err = store.ChainTransaction(ctx, m.transactor,
+		validateTenant(nkv.TenantID),
 		func(ctx context.Context, stores store.Stores) error {
 			ks := stores.Keys
 			kvs := stores.KeyVersions
 
-			k, err := fetchKey(ctx, ks, rkv.KeyID, rkv.TenantID)
+			k, err := fetchKey(ctx, ks, nkv.KeyID, nkv.TenantID)
 			if err != nil {
 				return err
 			}
 
-			if err := ensureKeyState(k.LifeCycleState, rkv.LifeCycleState); err != nil {
+			if err := ensureKeyState(k.LifeCycleState, nkv.LifeCycleState); err != nil {
 				return err
 			}
 
-			fkv, isExist, err := fetchKeyVersion(ctx, kvs, rkv)
+			okv, isExist, err := fetchKeyVersion(ctx, kvs, nkv)
 			if err != nil {
 				return err
 			}
 
 			if isExist {
-				return updateKeyVersion(ctx, kvs, fkv, rkv)
+				if err := updateKeyVersion(ctx, kvs, okv, nkv); err != nil {
+					return err
+				}
+				return m.deleteVaultSecret(ctx, okv, nkv, k.Kind)
 			}
 
-			if err := createKeyVersion(ctx, kvs, rkv); err != nil {
+			if err := createKeyVersion(ctx, kvs, nkv); err != nil {
 				return err
 			}
 
-			return generateAndSealSecret(ctx, s.manager, rkv, k.Kind)
+			return generateAndSealSecret(ctx, m.manager, nkv, k.Kind)
 		},
 	)
 
 	return &UpsertKeyVersionResponse{}, err
 }
 
+// deleteVaultSecret removes the vault secret for a key version that is
+// transitioning to the destroyed lifecycle state. It is a no-op when the
+// new state is not destroyed or when the old version was already destroyed.
+func (m *Service) deleteVaultSecret(ctx context.Context, okv, nkv model.KeyVersion, kind model.KeyKind) error {
+	if nkv.LifeCycleState != model.KeyLifeCycleDestroyed || okv.LifeCycleState == model.KeyLifeCycleDestroyed {
+		return nil
+	}
+	_, err := m.manager.DeleteVaultSecret(ctx, keyprocessor.DeleteVaultSecretRequest{
+		KeyVersion: nkv,
+		KeyKind:    kind,
+	})
+	if err != nil {
+		return codeInternalWithRetry(err)
+	}
+	return nil
+}
+
 func generateAndSealSecret(ctx context.Context, mgr *keyprocessor.Manager, kv model.KeyVersion, kind model.KeyKind) error {
+	// don't generate and seal the secret if the key version is being destroyed
+	if kv.LifeCycleState == model.KeyLifeCycleDestroyed {
+		return nil
+	}
+
 	_, err := mgr.GenerateAndSealSecret(ctx, keyprocessor.GenerateAndSealSecretRequest{
 		KeyVersion: kv,
 		AAD:        kv.AAD(),
@@ -103,9 +128,9 @@ func generateAndSealSecret(ctx context.Context, mgr *keyprocessor.Manager, kv mo
 	return nil
 }
 
-func createKeyVersion(ctx context.Context, s store.KeyVersion, rkv model.KeyVersion) error {
+func createKeyVersion(ctx context.Context, s store.KeyVersion, kv model.KeyVersion) error {
 	_, err := s.CreateKeyVersion(ctx, store.CreateKeyVersionQuery{
-		KeyVersion: rkv,
+		KeyVersion: kv,
 	})
 	if err != nil {
 		return codeInternalWithRetry(fmt.Errorf("failed to create key version: %w", err))
