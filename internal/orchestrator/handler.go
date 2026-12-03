@@ -115,6 +115,14 @@ func CompromiseHandlerConfig() HandlerConfig {
 	}
 }
 
+func DestroyHandlerConfig() HandlerConfig {
+	return HandlerConfig{
+		handlerType:      DestroyKey,
+		toState:          model.KeyLifeCycleDestroyed,
+		operatorPipeline: nil,
+	}
+}
+
 func keyUpsertPipeline(op *KeyOperator) []operatorStepFunc {
 	return []operatorStepFunc{
 		op.LoadKey,

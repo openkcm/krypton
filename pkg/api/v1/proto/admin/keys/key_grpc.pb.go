@@ -25,6 +25,7 @@ const (
 	KeyService_DeactivateKey_FullMethodName     = "/krypton.v1.admin.keys.KeyService/DeactivateKey"
 	KeyService_SuspendKey_FullMethodName        = "/krypton.v1.admin.keys.KeyService/SuspendKey"
 	KeyService_CompromiseKey_FullMethodName     = "/krypton.v1.admin.keys.KeyService/CompromiseKey"
+	KeyService_DestroyKey_FullMethodName        = "/krypton.v1.admin.keys.KeyService/DestroyKey"
 	KeyService_GetKey_FullMethodName            = "/krypton.v1.admin.keys.KeyService/GetKey"
 	KeyService_GetParentKeys_FullMethodName     = "/krypton.v1.admin.keys.KeyService/GetParentKeys"
 	KeyService_GetDescendantKeys_FullMethodName = "/krypton.v1.admin.keys.KeyService/GetDescendantKeys"
@@ -40,6 +41,7 @@ type KeyServiceClient interface {
 	DeactivateKey(ctx context.Context, in *DeactivateKeyRequest, opts ...grpc.CallOption) (*DeactivateKeyResponse, error)
 	SuspendKey(ctx context.Context, in *SuspendKeyRequest, opts ...grpc.CallOption) (*SuspendKeyResponse, error)
 	CompromiseKey(ctx context.Context, in *CompromiseKeyRequest, opts ...grpc.CallOption) (*CompromiseKeyResponse, error)
+	DestroyKey(ctx context.Context, in *DestroyKeyRequest, opts ...grpc.CallOption) (*DestroyKeyResponse, error)
 	GetKey(ctx context.Context, in *GetKeyRequest, opts ...grpc.CallOption) (*GetKeyResponse, error)
 	GetParentKeys(ctx context.Context, in *GetParentKeysRequest, opts ...grpc.CallOption) (*GetParentKeysResponse, error)
 	GetDescendantKeys(ctx context.Context, in *GetDescendantKeysRequest, opts ...grpc.CallOption) (*GetDescendantKeysResponse, error)
@@ -104,6 +106,16 @@ func (c *keyServiceClient) CompromiseKey(ctx context.Context, in *CompromiseKeyR
 	return out, nil
 }
 
+func (c *keyServiceClient) DestroyKey(ctx context.Context, in *DestroyKeyRequest, opts ...grpc.CallOption) (*DestroyKeyResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DestroyKeyResponse)
+	err := c.cc.Invoke(ctx, KeyService_DestroyKey_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *keyServiceClient) GetKey(ctx context.Context, in *GetKeyRequest, opts ...grpc.CallOption) (*GetKeyResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(GetKeyResponse)
@@ -153,6 +165,7 @@ type KeyServiceServer interface {
 	DeactivateKey(context.Context, *DeactivateKeyRequest) (*DeactivateKeyResponse, error)
 	SuspendKey(context.Context, *SuspendKeyRequest) (*SuspendKeyResponse, error)
 	CompromiseKey(context.Context, *CompromiseKeyRequest) (*CompromiseKeyResponse, error)
+	DestroyKey(context.Context, *DestroyKeyRequest) (*DestroyKeyResponse, error)
 	GetKey(context.Context, *GetKeyRequest) (*GetKeyResponse, error)
 	GetParentKeys(context.Context, *GetParentKeysRequest) (*GetParentKeysResponse, error)
 	GetDescendantKeys(context.Context, *GetDescendantKeysRequest) (*GetDescendantKeysResponse, error)
@@ -181,6 +194,9 @@ func (UnimplementedKeyServiceServer) SuspendKey(context.Context, *SuspendKeyRequ
 }
 func (UnimplementedKeyServiceServer) CompromiseKey(context.Context, *CompromiseKeyRequest) (*CompromiseKeyResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CompromiseKey not implemented")
+}
+func (UnimplementedKeyServiceServer) DestroyKey(context.Context, *DestroyKeyRequest) (*DestroyKeyResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DestroyKey not implemented")
 }
 func (UnimplementedKeyServiceServer) GetKey(context.Context, *GetKeyRequest) (*GetKeyResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetKey not implemented")
@@ -305,6 +321,24 @@ func _KeyService_CompromiseKey_Handler(srv interface{}, ctx context.Context, dec
 	return interceptor(ctx, in, info, handler)
 }
 
+func _KeyService_DestroyKey_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DestroyKeyRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(KeyServiceServer).DestroyKey(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: KeyService_DestroyKey_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(KeyServiceServer).DestroyKey(ctx, req.(*DestroyKeyRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _KeyService_GetKey_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(GetKeyRequest)
 	if err := dec(in); err != nil {
@@ -403,6 +437,10 @@ var KeyService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "CompromiseKey",
 			Handler:    _KeyService_CompromiseKey_Handler,
+		},
+		{
+			MethodName: "DestroyKey",
+			Handler:    _KeyService_DestroyKey_Handler,
 		},
 		{
 			MethodName: "GetKey",
