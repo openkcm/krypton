@@ -112,6 +112,10 @@ func (m *KeyOperator) CreateVersion(ctx context.Context) *OrbitalOperatorError {
 	if latest == nil {
 		return m.createNewVersion(ctx, 1)
 	}
+	// TODO: Revisit once reactivation uses resume
+	if latest.ProcessingState == model.KeyVersionUsable {
+		return m.rememberTargetVersion(*latest)
+	}
 	return m.MarkKeyFailed(ctx, fmt.Errorf("%w: cannot activate version in processing state %q", ErrInternal, latest.ProcessingState))
 }
 

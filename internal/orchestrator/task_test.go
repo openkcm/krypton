@@ -427,7 +427,7 @@ func TestActivate_Handler(t *testing.T) {
 		assert.Equal(t, pc.kv0.Version, *kv.ParentKeyVersion)
 	})
 
-	t.Run("should reject activation with an existing usable key version", func(t *testing.T) {
+	t.Run("should reactivate an existing usable key version", func(t *testing.T) {
 		pc := createParentChain(t, env.rootMgr, env.rootKs, env.rootKvs, env.tenant.ID, rootName)
 		key1 := createKey(t, env.rootKs, model.Key{
 			TenantID:           env.tenant.ID,
@@ -447,8 +447,8 @@ func TestActivate_Handler(t *testing.T) {
 
 		resp := runTask(t, subj, taskDataForKey(t, key1))
 
-		assertTaskFailed(t, resp)
-		assertKeyState(t, env.rootKs, key1, model.KeyProcessingFailed, model.KeyLifeCycleActive)
+		assertTaskDone(t, resp)
+		assertKeyState(t, env.rootKs, key1, model.KeyProcessingCompleted, model.KeyLifeCycleActive)
 		versions, err := env.rootKvs.ListKeyVersions(t.Context(), store.ListKeyVersionsQuery{
 			TenantID: key1.TenantID, KeyID: key1.ID,
 		})
@@ -456,9 +456,10 @@ func TestActivate_Handler(t *testing.T) {
 		require.Len(t, versions.KeyVersions, 1)
 		kv := versions.KeyVersions[0]
 		assert.Equal(t, kv1.Version, kv.Version)
+		assert.Equal(t, kv1.Revision, kv.Revision)
 		assert.Equal(t, pc.kv0.Version, *kv.ParentKeyVersion)
 		assert.Equal(t, model.KeyVersionUsable, kv.ProcessingState)
-		assert.Equal(t, model.KeyLifeCycleSuspended, kv.LifeCycleState)
+		assert.Equal(t, model.KeyLifeCycleActive, kv.LifeCycleState)
 	})
 
 	// ---- happy path: remote-managed key with RPC sealer ----

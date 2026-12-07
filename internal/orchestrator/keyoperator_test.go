@@ -220,7 +220,7 @@ func TestCreateVersion(t *testing.T) {
 		assertTargetVersion(t, state, versions.KeyVersions[0])
 	})
 
-	t.Run("should reject existing usable version", func(t *testing.T) {
+	t.Run("should reuse existing usable version", func(t *testing.T) {
 		// given
 		key := createKey(t, kStore, model.Key{
 			TenantID: tenant.ID, Kind: "K0", ManagedBy: rootName,
@@ -231,6 +231,7 @@ func TestCreateVersion(t *testing.T) {
 			kv.ProcessingState = model.KeyVersionUsable
 			kv.LifeCycleState = model.KeyLifeCycleSuspended
 		})
+		state := &orbital.WorkingState{}
 		p := orchestrator.NewKeyOperator(
 			orchestrator.KeyOperatorConfig{
 				Manager:      nil,
@@ -238,7 +239,7 @@ func TestCreateVersion(t *testing.T) {
 				Registry:     nil,
 				Stores:       stores,
 				KID:          &orchestrator.KeyIdentifier{ID: key.ID, TenantID: tenant.ID},
-				WorkingState: &orbital.WorkingState{},
+				WorkingState: state,
 			})
 
 		p.Key = &key
@@ -248,15 +249,20 @@ func TestCreateVersion(t *testing.T) {
 		or := p.CreateVersion(ctx)
 
 		// then
-		require.NotNil(t, or)
-		assertTaskFailed(t, applyResponse(t, or))
-		assertKeyState(t, kStore, key, model.KeyProcessingFailed, model.KeyLifeCycleActive)
+		require.Nil(t, or)
+		assertKeyState(t, kStore, key, model.KeyProcessingPending, model.KeyLifeCycleActive)
 		result, err := kvStore.GetKeyVersion(ctx, store.GetKeyVersionQuery{
 			TenantID: tenant.ID, KeyID: key.ID, Version: 2, Revision: 1,
 		})
 		require.NoError(t, err)
 		assert.Equal(t, model.KeyVersionUsable, result.KeyVersion.ProcessingState)
 		assert.Equal(t, model.KeyLifeCycleSuspended, result.KeyVersion.LifeCycleState)
+		assertTargetVersion(t, state, result.KeyVersion)
+		versions, err := kvStore.ListKeyVersions(ctx, store.ListKeyVersionsQuery{
+			TenantID: tenant.ID, KeyID: key.ID,
+		})
+		require.NoError(t, err)
+		require.Len(t, versions.KeyVersions, 1)
 	})
 
 	t.Run("should fail key when parent key version is not found", func(t *testing.T) {
