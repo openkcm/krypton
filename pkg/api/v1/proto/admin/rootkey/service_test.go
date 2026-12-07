@@ -10,6 +10,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/openkcm/krypton/internal/sealer"
+	"github.com/openkcm/krypton/internal/sealer/idp"
 	"github.com/openkcm/krypton/internal/sealer/providertest"
 	"github.com/openkcm/krypton/pkg/api/v1/proto"
 	"github.com/openkcm/krypton/pkg/api/v1/proto/admin/rootkey"
@@ -127,6 +128,27 @@ func TestCreateProvider(t *testing.T) {
 		_, err := setup.client.CreateProvider(t.Context(), req)
 		assertRPCError(t, err, codes.Unimplemented, proto.Code_ERROR_CODE_ABORT)
 		assert.Equal(t, rootkey.ErrUnsupportedProvider.Error(), status.Convert(err).Message())
+	})
+
+	t.Run("validates aws_kms web identity", func(t *testing.T) {
+		req := validCreateRequest(tenant.ID, uuid.New().String())
+		req.Provider.Provider = &rootkey.Provider_AwsKms{AwsKms: &rootkey.AwsKmsProvider{
+			Config: &rootkey.AwsKmsConfig{Region: "eu-central-1"},
+			Auth: &rootkey.AwsKmsAuth{
+				RoleArn: "arn:aws:iam::111122223333:role/krypton",
+				CredentialSource: &rootkey.AwsKmsAuth_WebIdentity{WebIdentity: &rootkey.AwsWebIdentityCredentials{
+					TokenEndpoint: "https://idp.example/token",
+					ClientId:      "client",
+					ClientSecret:  "secret",
+					Scope:         "kms",
+					Audience:      "sts.amazonaws.com",
+				}},
+			},
+			ProviderKey: &rootkey.AwsKmsKey{KeyArn: "arn:aws:kms:eu-central-1:111122223333:key/1234abcd"},
+		}}
+		_, err := setup.client.CreateProvider(t.Context(), req)
+		assertRPCError(t, err, codes.InvalidArgument, proto.Code_ERROR_CODE_ABORT)
+		assert.Equal(t, idp.ErrScopeAudienceExclusive.Error(), status.Convert(err).Message())
 	})
 
 	t.Run("returns not found for missing tenant", func(t *testing.T) {

@@ -11,6 +11,7 @@ import (
 	"github.com/openkcm/krypton/internal/keyprocessor"
 	"github.com/openkcm/krypton/internal/sealer"
 	"github.com/openkcm/krypton/internal/sealer/awskms"
+	"github.com/openkcm/krypton/internal/sealer/idp"
 	"github.com/openkcm/krypton/internal/sealer/providertest"
 	"github.com/openkcm/krypton/internal/sealer/sealerprovider"
 	"github.com/openkcm/krypton/internal/vault"
@@ -211,6 +212,15 @@ func awsKmsAuth(a *AwsKmsAuth) (*awskms.Auth, error) {
 		auth.Static = &awskms.StaticCredentials{
 			AccessKeyID:     s.GetAccessKeyId(),
 			SecretAccessKey: s.GetSecretAccessKey(),
+		}
+	}
+	if w := a.GetWebIdentity(); w != nil {
+		auth.WebIdentity = &idp.Credentials{
+			TokenEndpoint: w.GetTokenEndpoint(),
+			ClientID:      w.GetClientId(),
+			ClientSecret:  w.GetClientSecret(),
+			Scope:         w.GetScope(),
+			Audience:      w.GetAudience(),
 		}
 	}
 	if err := auth.ValidateSealerAuth(); err != nil {

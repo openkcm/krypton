@@ -5,19 +5,15 @@ import (
 	"fmt"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/credentials"
-	"github.com/aws/aws-sdk-go-v2/credentials/stscreds"
 	"github.com/aws/aws-sdk-go-v2/service/kms"
-	"github.com/aws/aws-sdk-go-v2/service/sts"
 
 	"github.com/openkcm/krypton/internal/sealer"
 	"github.com/openkcm/krypton/internal/securemem"
 )
 
 const (
-	roleSessionName = "krypton"
-	ciphertextKey   = "awskms-ciphertext"
-	plaintextKey    = "awskms-plaintext"
+	ciphertextKey = "awskms-ciphertext"
+	plaintextKey  = "awskms-plaintext"
 
 	contextTenantKey = "tenant"
 	contextAADKey    = "aad"
@@ -39,24 +35,14 @@ func NewClient(config Config, auth Auth) (*Client, error) {
 	if err := config.ValidateSealerConfig(); err != nil {
 		return nil, err
 	}
-	if err := auth.ValidateSealerAuth(); err != nil {
+	method, err := auth.method()
+	if err != nil {
 		return nil, err
 	}
-
 	cfg := aws.Config{
 		Region:      config.Region,
-		Credentials: credentials.NewStaticCredentialsProvider(auth.Static.AccessKeyID, auth.Static.SecretAccessKey, ""),
+		Credentials: aws.NewCredentialsCache(method.provider(config)),
 	}
-	cfg.Credentials = aws.NewCredentialsCache(stscreds.NewAssumeRoleProvider(
-		sts.NewFromConfig(cfg, func(o *sts.Options) { o.BaseEndpoint = optionalURL(config.STSEndpoint) }),
-		auth.RoleARN,
-		func(o *stscreds.AssumeRoleOptions) {
-			o.RoleSessionName = roleSessionName
-			if auth.ExternalID != "" {
-				o.ExternalID = aws.String(auth.ExternalID)
-			}
-		},
-	))
 	kmsClient := kms.NewFromConfig(cfg, func(o *kms.Options) { o.BaseEndpoint = optionalURL(config.KMSEndpoint) })
 	return &Client{kms: kmsClient}, nil
 }

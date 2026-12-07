@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"github.com/openkcm/krypton/internal/sealer/awskms"
+	"github.com/openkcm/krypton/internal/sealer/idp"
 )
 
 const (
@@ -60,6 +61,13 @@ func TestAuthValidation(t *testing.T) {
 	static := func() *awskms.StaticCredentials {
 		return &awskms.StaticCredentials{AccessKeyID: "AKIAEXAMPLE", SecretAccessKey: "secret"}
 	}
+	webID := func() *idp.Credentials {
+		return &idp.Credentials{
+			TokenEndpoint: "https://idp.example/token",
+			ClientID:      "client",
+			ClientSecret:  "secret",
+		}
+	}
 
 	tests := []struct {
 		name    string
@@ -79,8 +87,34 @@ func TestAuthValidation(t *testing.T) {
 			name: "static with role and external ID",
 			auth: &awskms.Auth{RoleARN: testRoleARN, ExternalID: "ext", Static: static()},
 		},
-		{name: "nil auth", auth: nil, wantErr: awskms.ErrStaticCredentialsMissing},
-		{name: "static missing", auth: &awskms.Auth{}, wantErr: awskms.ErrStaticCredentialsMissing},
+		{name: "nil auth", auth: nil, wantErr: awskms.ErrNoAuthMethod},
+		{name: "no method", auth: &awskms.Auth{}, wantErr: awskms.ErrNoAuthMethod},
+		{
+			name:    "both methods",
+			auth:    &awskms.Auth{RoleARN: testRoleARN, Static: static(), WebIdentity: webID()},
+			wantErr: awskms.ErrMultipleAuthMethods,
+		},
+		{name: "web identity valid", auth: &awskms.Auth{RoleARN: testRoleARN, WebIdentity: webID()}},
+		{
+			name: "web identity scope and audience",
+			auth: &awskms.Auth{RoleARN: testRoleARN, WebIdentity: &idp.Credentials{
+				TokenEndpoint: "https://idp.example/token",
+				ClientID:      "client",
+				ClientSecret:  "secret",
+				Scope:         "s",
+				Audience:      "a",
+			}},
+			wantErr: idp.ErrScopeAudienceExclusive,
+		},
+		{
+			name: "web identity token endpoint not https",
+			auth: &awskms.Auth{RoleARN: testRoleARN, WebIdentity: &idp.Credentials{
+				TokenEndpoint: "http://idp.example/token",
+				ClientID:      "client",
+				ClientSecret:  "secret",
+			}},
+			wantErr: idp.ErrTokenEndpointInvalid,
+		},
 		{
 			name:    "access key ID missing",
 			auth:    &awskms.Auth{Static: &awskms.StaticCredentials{SecretAccessKey: "secret"}},
