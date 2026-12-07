@@ -154,7 +154,7 @@ func TestListKeyVersions(t *testing.T) {
 	key := model.NewKey(tenant.ID, "kv-list-key-"+uuid.New().String(), "K1", nil, "root", nil)
 	require.NoError(t, keyStore.CreateKey(ctx, key))
 
-	// seed: version "1" with revisions 0, 1 (usable), 2 (re-wrapping)
+	// seed: version "1" with revisions 0, 1 (usable), 2 (resealing)
 	seeds := []struct {
 		version         int
 		revision        int
@@ -163,8 +163,8 @@ func TestListKeyVersions(t *testing.T) {
 	}{
 		{1, 1, model.KeyVersionUsable, model.KeyLifeCycleCompromised},
 		{1, 2, model.KeyVersionUsable, model.KeyLifeCyclePreActivation},
-		{2, 1, model.KeyVersionReWrapping, model.KeyLifeCycleActive},
-		{2, 3, model.KeyVersionReWrapping, model.KeyLifeCycleActive},
+		{2, 1, model.KeyVersionResealing, model.KeyLifeCycleActive},
+		{2, 3, model.KeyVersionResealing, model.KeyLifeCycleActive},
 	}
 	for i, s := range seeds {
 		now := clock.Now() + clock.UnixNano(i) // ensure unique timestamps
@@ -376,6 +376,291 @@ func TestListKeyVersions(t *testing.T) {
 	})
 }
 
+func TestListStaleKeyVersions(t *testing.T) {
+	ctx := t.Context()
+	db, err := sql.Open("postgres", pgConnStr)
+	require.NoError(t, err)
+	t.Cleanup(func() { db.Close() })
+
+	require.NoError(t, storesql.Migrate(ctx, db, storesql.Root))
+	kvStore := storesql.NewKeyVersionStore(db)
+	keyStore := storesql.NewKeyStore(db)
+	tenantStore := storesql.NewTenantStore(db)
+
+	createVersion := func(t *testing.T, kv model.KeyVersion) {
+		t.Helper()
+		_, err := kvStore.CreateKeyVersion(ctx, store.CreateKeyVersionQuery{KeyVersion: kv})
+		require.NoError(t, err)
+	}
+
+	t.Run("should select stale usable revisions", func(t *testing.T) {
+		tts := []struct {
+			name         string
+			keyDestroyed bool
+			versions     func(parent, child model.KeyVersion) []model.KeyVersion
+			wantRevision int
+		}{
+			{
+				name:         "newer usable parent version exists",
+				wantRevision: 1,
+			},
+			{
+				name: "already sealed under latest parent version",
+				versions: func(parent, child model.KeyVersion) []model.KeyVersion {
+					child.ParentKeyVersion = &parent.Version
+					return []model.KeyVersion{parent, child}
+				},
+			},
+			{
+				name: "newer parent revision alone does not make child stale",
+				versions: func(parent, child model.KeyVersion) []model.KeyVersion {
+					parent.Version = 1
+					parent.Revision = 2
+					return []model.KeyVersion{parent, child}
+				},
+			},
+			{
+				name: "newer parent version is not usable",
+				versions: func(parent, child model.KeyVersion) []model.KeyVersion {
+					parent.ProcessingState = model.KeyVersionActivating
+					return []model.KeyVersion{parent, child}
+				},
+			},
+			{
+				name: "no parent reference",
+				versions: func(parent, child model.KeyVersion) []model.KeyVersion {
+					child.ParentKeyID = nil
+					child.ParentKeyVersion = nil
+					return []model.KeyVersion{parent, child}
+				},
+			},
+			{
+				name:         "destroyed key",
+				keyDestroyed: true,
+			},
+			{
+				name: "destroyed key version",
+				versions: func(parent, child model.KeyVersion) []model.KeyVersion {
+					child.LifeCycleState = model.KeyLifeCycleDestroyed
+					return []model.KeyVersion{parent, child}
+				},
+			},
+			{
+				name: "resealing key version",
+				versions: func(parent, child model.KeyVersion) []model.KeyVersion {
+					child.ProcessingState = model.KeyVersionResealing
+					return []model.KeyVersion{parent, child}
+				},
+			},
+			{
+				name: "activating key version",
+				versions: func(parent, child model.KeyVersion) []model.KeyVersion {
+					child.ProcessingState = model.KeyVersionActivating
+					return []model.KeyVersion{parent, child}
+				},
+			},
+			{
+				name: "only highest usable revision is returned",
+				versions: func(parent, child model.KeyVersion) []model.KeyVersion {
+					newer := child
+					newer.Revision = 2
+					return []model.KeyVersion{parent, child, newer}
+				},
+				wantRevision: 2,
+			},
+			{
+				name: "newer non-usable revision does not hide stale usable revision",
+				versions: func(parent, child model.KeyVersion) []model.KeyVersion {
+					newer := child
+					newer.Revision = 2
+					newer.ProcessingState = model.KeyVersionResealing
+					newer.ParentKeyVersion = &parent.Version
+					return []model.KeyVersion{parent, child, newer}
+				},
+				wantRevision: 1,
+			},
+			{
+				name: "newer up-to-date usable revision hides stale revision",
+				versions: func(parent, child model.KeyVersion) []model.KeyVersion {
+					newer := child
+					newer.Revision = 2
+					newer.ParentKeyVersion = &parent.Version
+					return []model.KeyVersion{parent, child, newer}
+				},
+			},
+		}
+
+		for _, tt := range tts {
+			t.Run(tt.name, func(t *testing.T) {
+				// given
+				tenant := createTenant(t, tenantStore)
+				parent := model.NewKey(tenant.ID, "parent", "K1", nil, "root", nil)
+				require.NoError(t, keyStore.CreateKey(ctx, parent))
+				child := model.NewKey(tenant.ID, "child", "K2", &parent.ID, "root", nil)
+				if tt.keyDestroyed {
+					child.LifeCycleState = model.KeyLifeCycleDestroyed
+				}
+				require.NoError(t, keyStore.CreateKey(ctx, child))
+
+				oldParent := model.NewKeyVersion(tenant.ID, parent.ID, 1, nil, nil)
+				createVersion(t, oldParent)
+				newParent := model.NewKeyVersion(tenant.ID, parent.ID, 2, nil, nil)
+				childVersion := model.NewKeyVersion(tenant.ID, child.ID, 1, &parent.ID, &oldParent.Version).
+					WithLabels(model.Labels{"region": "eu-west-1"})
+				versions := []model.KeyVersion{newParent, childVersion}
+				if tt.versions != nil {
+					versions = tt.versions(newParent, childVersion)
+				}
+				var expected []model.KeyVersion
+				for _, kv := range versions {
+					createVersion(t, kv)
+					if kv.KeyID == child.ID && kv.Revision == tt.wantRevision {
+						expected = append(expected, kv)
+					}
+				}
+
+				// when
+				result, err := kvStore.ListStaleKeyVersions(ctx, store.ListStaleKeyVersionsQuery{
+					TenantID: tenant.ID,
+					KeyID:    child.ID,
+					Limit:    10,
+				})
+
+				// then
+				require.NoError(t, err)
+				assert.Equal(t, expected, result.KeyVersions)
+			})
+		}
+	})
+
+	t.Run("should filter order and limit stale versions", func(t *testing.T) {
+		// given
+		tenant := createTenant(t, tenantStore)
+		otherTenant := createTenant(t, tenantStore)
+		parent := model.NewKey(tenant.ID, "parent", "K1", nil, "root", nil)
+		otherParent := model.NewKey(tenant.ID, "other-parent", "K1", nil, "root", nil)
+		first := model.NewKey(tenant.ID, "first", "K2", &parent.ID, "root", nil)
+		second := model.NewKey(tenant.ID, "second", "K2", &parent.ID, "root", nil)
+		if first.ID > second.ID {
+			first, second = second, first
+		}
+		unrelated := model.NewKey(tenant.ID, "unrelated", "K2", &otherParent.ID, "root", nil)
+		grandchild := model.NewKey(tenant.ID, "grandchild", "K3", &first.ID, "root", nil)
+		oldVersion := 1
+		firstV1 := model.NewKeyVersion(tenant.ID, first.ID, 1, &parent.ID, &oldVersion)
+		firstV2 := model.NewKeyVersion(tenant.ID, first.ID, 2, &parent.ID, &oldVersion)
+		secondV1 := model.NewKeyVersion(tenant.ID, second.ID, 1, &parent.ID, &oldVersion)
+
+		for _, key := range []model.Key{parent, otherParent, first, second, unrelated, grandchild} {
+			require.NoError(t, keyStore.CreateKey(ctx, key))
+		}
+		for _, kv := range []model.KeyVersion{
+			model.NewKeyVersion(tenant.ID, parent.ID, 1, nil, nil),
+			model.NewKeyVersion(tenant.ID, parent.ID, 2, nil, nil),
+			model.NewKeyVersion(tenant.ID, otherParent.ID, 1, nil, nil),
+			model.NewKeyVersion(tenant.ID, otherParent.ID, 2, nil, nil),
+			secondV1, firstV2, firstV1,
+			model.NewKeyVersion(tenant.ID, unrelated.ID, 1, &otherParent.ID, &oldVersion),
+			model.NewKeyVersion(tenant.ID, grandchild.ID, 1, &first.ID, &oldVersion),
+		} {
+			createVersion(t, kv)
+		}
+
+		tts := []struct {
+			name     string
+			query    store.ListStaleKeyVersionsQuery
+			expected []model.KeyVersion
+		}{
+			{
+				name:     "key filter returns each material version",
+				query:    store.ListStaleKeyVersionsQuery{TenantID: tenant.ID, KeyID: first.ID, Limit: 10},
+				expected: []model.KeyVersion{firstV1, firstV2},
+			},
+			{
+				name:     "parent filter returns only immediate children ordered by key and version",
+				query:    store.ListStaleKeyVersionsQuery{TenantID: tenant.ID, ParentKeyID: parent.ID, Limit: 10},
+				expected: []model.KeyVersion{firstV1, firstV2, secondV1},
+			},
+			{
+				name:     "matching key and parent filters",
+				query:    store.ListStaleKeyVersionsQuery{TenantID: tenant.ID, KeyID: first.ID, ParentKeyID: parent.ID, Limit: 10},
+				expected: []model.KeyVersion{firstV1, firstV2},
+			},
+			{
+				name:  "mismatched key and parent filters",
+				query: store.ListStaleKeyVersionsQuery{TenantID: tenant.ID, KeyID: first.ID, ParentKeyID: otherParent.ID, Limit: 10},
+			},
+			{
+				name:     "limit applies after ordering",
+				query:    store.ListStaleKeyVersionsQuery{TenantID: tenant.ID, ParentKeyID: parent.ID, Limit: 1},
+				expected: []model.KeyVersion{firstV1},
+			},
+			{
+				name:  "unknown key",
+				query: store.ListStaleKeyVersionsQuery{TenantID: tenant.ID, KeyID: uuid.New().String(), Limit: 10},
+			},
+			{
+				name:  "unknown parent",
+				query: store.ListStaleKeyVersionsQuery{TenantID: tenant.ID, ParentKeyID: uuid.New().String(), Limit: 10},
+			},
+			{
+				name:  "key belongs to another tenant",
+				query: store.ListStaleKeyVersionsQuery{TenantID: otherTenant.ID, KeyID: first.ID, Limit: 10},
+			},
+			{
+				name:  "parent belongs to another tenant",
+				query: store.ListStaleKeyVersionsQuery{TenantID: otherTenant.ID, ParentKeyID: parent.ID, Limit: 10},
+			},
+			{
+				name:  "unknown tenant",
+				query: store.ListStaleKeyVersionsQuery{TenantID: uuid.New().String(), ParentKeyID: parent.ID, Limit: 10},
+			},
+		}
+		for _, tt := range tts {
+			t.Run(tt.name, func(t *testing.T) {
+				// when
+				result, err := kvStore.ListStaleKeyVersions(ctx, tt.query)
+
+				// then
+				require.NoError(t, err)
+				assert.Equal(t, tt.expected, result.KeyVersions)
+			})
+		}
+	})
+
+	t.Run("should reject invalid queries", func(t *testing.T) {
+		id := uuid.New().String()
+		tts := []struct {
+			name  string
+			query store.ListStaleKeyVersionsQuery
+		}{
+			{
+				name:  "missing tenant",
+				query: store.ListStaleKeyVersionsQuery{KeyID: id, Limit: 1},
+			},
+			{
+				name:  "missing key and parent filters",
+				query: store.ListStaleKeyVersionsQuery{TenantID: id, Limit: 1},
+			},
+			{
+				name:  "zero limit",
+				query: store.ListStaleKeyVersionsQuery{TenantID: id, KeyID: id},
+			},
+			{
+				name:  "negative limit",
+				query: store.ListStaleKeyVersionsQuery{TenantID: id, ParentKeyID: id, Limit: -1},
+			},
+		}
+		for _, tt := range tts {
+			t.Run(tt.name, func(t *testing.T) {
+				result, err := kvStore.ListStaleKeyVersions(ctx, tt.query)
+				assert.ErrorIs(t, err, store.ErrKeyVersionQueryInvalid)
+				assert.Empty(t, result.KeyVersions)
+			})
+		}
+	})
+}
+
 func TestGetKeyVersion(t *testing.T) {
 	ctx := t.Context()
 	db, err := sql.Open("postgres", pgConnStr)
@@ -457,7 +742,7 @@ func TestUpdateKeyVersionStates(t *testing.T) {
 			Version:             1,
 			Revision:            1,
 			FromProcessingState: []model.KeyVersionProcessingState{model.KeyVersionUsable},
-			ToProcessingState:   model.KeyVersionReWrapping,
+			ToProcessingState:   model.KeyVersionResealing,
 			FromLifeCycleState:  []model.KeyLifeCycleState{model.KeyLifeCycleActive},
 			ToLifeCycleState:    model.KeyLifeCycleCompromised,
 		})
@@ -472,7 +757,7 @@ func TestUpdateKeyVersionStates(t *testing.T) {
 		})
 		require.NoError(t, err)
 		require.Len(t, result.KeyVersions, 1)
-		assert.Equal(t, model.KeyVersionReWrapping, result.KeyVersions[0].ProcessingState)
+		assert.Equal(t, model.KeyVersionResealing, result.KeyVersions[0].ProcessingState)
 		assert.Equal(t, model.KeyLifeCycleCompromised, result.KeyVersions[0].LifeCycleState)
 	})
 
@@ -497,7 +782,7 @@ func TestUpdateKeyVersionStates(t *testing.T) {
 					Version:             1,
 					Revision:            1,
 					FromProcessingState: []model.KeyVersionProcessingState{model.KeyVersionActivating},
-					ToProcessingState:   model.KeyVersionReWrapping,
+					ToProcessingState:   model.KeyVersionResealing,
 					FromLifeCycleState:  []model.KeyLifeCycleState{model.KeyLifeCycleActive},
 					ToLifeCycleState:    model.KeyLifeCycleCompromised,
 				},
@@ -510,7 +795,7 @@ func TestUpdateKeyVersionStates(t *testing.T) {
 					Version:             1,
 					Revision:            1,
 					FromProcessingState: []model.KeyVersionProcessingState{model.KeyVersionUsable},
-					ToProcessingState:   model.KeyVersionReWrapping,
+					ToProcessingState:   model.KeyVersionResealing,
 					FromLifeCycleState:  []model.KeyLifeCycleState{model.KeyLifeCyclePreActivation},
 					ToLifeCycleState:    model.KeyLifeCycleCompromised,
 				},
@@ -523,7 +808,7 @@ func TestUpdateKeyVersionStates(t *testing.T) {
 					Version:             99,
 					Revision:            1,
 					FromProcessingState: []model.KeyVersionProcessingState{model.KeyVersionUsable},
-					ToProcessingState:   model.KeyVersionReWrapping,
+					ToProcessingState:   model.KeyVersionResealing,
 					FromLifeCycleState:  []model.KeyLifeCycleState{model.KeyLifeCycleActive},
 					ToLifeCycleState:    model.KeyLifeCycleCompromised,
 				},
@@ -536,7 +821,7 @@ func TestUpdateKeyVersionStates(t *testing.T) {
 					Version:             1,
 					Revision:            99,
 					FromProcessingState: []model.KeyVersionProcessingState{model.KeyVersionUsable},
-					ToProcessingState:   model.KeyVersionReWrapping,
+					ToProcessingState:   model.KeyVersionResealing,
 					FromLifeCycleState:  []model.KeyLifeCycleState{model.KeyLifeCycleActive},
 					ToLifeCycleState:    model.KeyLifeCycleCompromised,
 				},
@@ -549,7 +834,7 @@ func TestUpdateKeyVersionStates(t *testing.T) {
 					Version:             1,
 					Revision:            1,
 					FromProcessingState: []model.KeyVersionProcessingState{model.KeyVersionUsable},
-					ToProcessingState:   model.KeyVersionReWrapping,
+					ToProcessingState:   model.KeyVersionResealing,
 					FromLifeCycleState:  []model.KeyLifeCycleState{model.KeyLifeCycleActive},
 					ToLifeCycleState:    model.KeyLifeCycleCompromised,
 				},
@@ -562,7 +847,7 @@ func TestUpdateKeyVersionStates(t *testing.T) {
 					Version:             1,
 					Revision:            1,
 					FromProcessingState: []model.KeyVersionProcessingState{model.KeyVersionUsable},
-					ToProcessingState:   model.KeyVersionReWrapping,
+					ToProcessingState:   model.KeyVersionResealing,
 					FromLifeCycleState:  []model.KeyLifeCycleState{model.KeyLifeCycleActive},
 					ToLifeCycleState:    model.KeyLifeCycleCompromised,
 				},
@@ -591,7 +876,7 @@ func TestUpdateKeyVersionStates(t *testing.T) {
 					Version:             1,
 					Revision:            1,
 					FromProcessingState: []model.KeyVersionProcessingState{model.KeyVersionUsable},
-					ToProcessingState:   model.KeyVersionReWrapping,
+					ToProcessingState:   model.KeyVersionResealing,
 					FromLifeCycleState:  []model.KeyLifeCycleState{model.KeyLifeCycleActive},
 					ToLifeCycleState:    model.KeyLifeCycleCompromised,
 				},
@@ -603,7 +888,7 @@ func TestUpdateKeyVersionStates(t *testing.T) {
 					Version:             1,
 					Revision:            1,
 					FromProcessingState: []model.KeyVersionProcessingState{model.KeyVersionUsable},
-					ToProcessingState:   model.KeyVersionReWrapping,
+					ToProcessingState:   model.KeyVersionResealing,
 					FromLifeCycleState:  []model.KeyLifeCycleState{model.KeyLifeCycleActive},
 					ToLifeCycleState:    model.KeyLifeCycleCompromised,
 				},
@@ -615,7 +900,7 @@ func TestUpdateKeyVersionStates(t *testing.T) {
 					KeyID:               validUUID,
 					Revision:            1,
 					FromProcessingState: []model.KeyVersionProcessingState{model.KeyVersionUsable},
-					ToProcessingState:   model.KeyVersionReWrapping,
+					ToProcessingState:   model.KeyVersionResealing,
 					FromLifeCycleState:  []model.KeyLifeCycleState{model.KeyLifeCycleActive},
 					ToLifeCycleState:    model.KeyLifeCycleCompromised,
 				},
@@ -627,7 +912,7 @@ func TestUpdateKeyVersionStates(t *testing.T) {
 					KeyID:               validUUID,
 					Version:             1,
 					FromProcessingState: []model.KeyVersionProcessingState{model.KeyVersionUsable},
-					ToProcessingState:   model.KeyVersionReWrapping,
+					ToProcessingState:   model.KeyVersionResealing,
 					FromLifeCycleState:  []model.KeyLifeCycleState{model.KeyLifeCycleActive},
 					ToLifeCycleState:    model.KeyLifeCycleCompromised,
 				},
@@ -639,7 +924,7 @@ func TestUpdateKeyVersionStates(t *testing.T) {
 					KeyID:              validUUID,
 					Version:            1,
 					Revision:           1,
-					ToProcessingState:  model.KeyVersionReWrapping,
+					ToProcessingState:  model.KeyVersionResealing,
 					FromLifeCycleState: []model.KeyLifeCycleState{model.KeyLifeCycleActive},
 					ToLifeCycleState:   model.KeyLifeCycleCompromised,
 				},
@@ -664,7 +949,7 @@ func TestUpdateKeyVersionStates(t *testing.T) {
 					Version:             1,
 					Revision:            1,
 					FromProcessingState: []model.KeyVersionProcessingState{model.KeyVersionUsable},
-					ToProcessingState:   model.KeyVersionReWrapping,
+					ToProcessingState:   model.KeyVersionResealing,
 					ToLifeCycleState:    model.KeyLifeCycleCompromised,
 				},
 			},
@@ -676,7 +961,7 @@ func TestUpdateKeyVersionStates(t *testing.T) {
 					Version:             1,
 					Revision:            1,
 					FromProcessingState: []model.KeyVersionProcessingState{model.KeyVersionUsable},
-					ToProcessingState:   model.KeyVersionReWrapping,
+					ToProcessingState:   model.KeyVersionResealing,
 					FromLifeCycleState:  []model.KeyLifeCycleState{model.KeyLifeCycleActive},
 				},
 			},

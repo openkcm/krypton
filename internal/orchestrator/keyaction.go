@@ -53,11 +53,12 @@ type ApplyKeyActionRequest struct {
 
 // ApplyKeyAction fetches a key tree (single key or full descendant tree
 // depending on Cascading), then iterates layer by layer from root to leaf
-// building a job group. Keys already at the target state with completed
-// processing are skipped; all other keys are transitioned to
-// (ToState, Pending) via a compare-and-set update. Each layer with at
-// least one transitioned key produces one job. Returns ErrNoKeysFound
-// when no keys require processing.
+// building a job group. When configured, keys already at the target lifecycle
+// state with completed processing are skipped. Other keys are transitioned to
+// the configured lifecycle and processing states via a compare-and-set update.
+// Each layer with at least one transitioned key produces one job. Returns
+// ErrNoEligibleKeys when no keys require processing. The caller must provide
+// transaction-scoped stores so all key claims commit together.
 func ApplyKeyAction(ctx context.Context, stores store.Stores, preparer JobGroupPreparer, action ApplyKeyActionRequest) (orbital.JobGroup, error) {
 	kt, err := fetchKeytree(ctx, stores.Keys, action)
 	if err != nil {
@@ -74,17 +75,18 @@ func ApplyKeyAction(ctx context.Context, stores store.Stores, preparer JobGroupP
 		ids := make([]KeyIdentifier, 0, len(layer))
 
 		for _, key := range layer {
-			// skipping keys that are already in the target state and have completed processing
-			if key.LifeCycleState == action.HandlerConfig.toState && key.KeyProcessingState.Status == model.KeyProcessingCompleted {
+			if action.HandlerConfig.skipIfCompleted &&
+				key.LifeCycleState == action.HandlerConfig.toState &&
+				key.KeyProcessingState.Status == model.KeyProcessingCompleted {
 				continue
 			}
 
-			// updating the key state to the target state and setting processing status to pending
+			// Claim the key in the configured lifecycle and processing states.
 			err := keyoperator.UpdateKeyState(key.TenantID, key.ID, keyoperator.Transition{
 				FromLifeCycle:  []model.KeyLifeCycleState{key.LifeCycleState},
 				ToLifeCycle:    action.HandlerConfig.toState,
 				FromProcessing: []model.KeyProcessingStatus{key.KeyProcessingState.Status},
-				ToProcessing:   model.KeyProcessingPending,
+				ToProcessing:   action.HandlerConfig.toStatus,
 			})(ctx, stores)
 			if err != nil {
 				return orbital.JobGroup{}, fmt.Errorf("updating key %s state: %w", key.ID, err)

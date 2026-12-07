@@ -16,6 +16,7 @@ type KeyVersion interface {
 	CreateKeyVersion(ctx context.Context, query CreateKeyVersionQuery) (CreateKeyVersionResult, error)
 	GetKeyVersion(ctx context.Context, query GetKeyVersionQuery) (GetKeyVersionResult, error)
 	ListKeyVersions(ctx context.Context, query ListKeyVersionsQuery) (ListKeyVersionsResult, error)
+	ListStaleKeyVersions(ctx context.Context, query ListStaleKeyVersionsQuery) (ListKeyVersionsResult, error)
 	UpdateKeyVersionStates(ctx context.Context, query UpdateKeyVersionStatesQuery) error
 }
 
@@ -47,6 +48,16 @@ type ListKeyVersionsQuery struct {
 	// OrderBy applies the sort keys in the given order.
 	OrderBy []KeyVersionOrder
 	Limit   int
+}
+
+// ListStaleKeyVersionsQuery selects parent-backed usable revisions sealed under an older parent
+// material version than the highest usable one. KeyID limits the key being repaired;
+// ParentKeyID limits discovery to a rotating parent's immediate children.
+type ListStaleKeyVersionsQuery struct {
+	TenantID    string
+	KeyID       string
+	ParentKeyID string
+	Limit       int
 }
 
 type ListKeyVersionsResult struct {

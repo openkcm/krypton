@@ -124,8 +124,8 @@ func TestValidateUpsertKeyVersionRequest(t *testing.T) {
 			expErr: nil,
 		},
 		{
-			name:   "valid with re-wrapping processing state",
-			input:  withField(func(in *validator.UpsertKeyVersionInput) { in.ProcessingState = string(model.KeyVersionReWrapping) }),
+			name:   "valid with resealing processing state",
+			input:  withField(func(in *validator.UpsertKeyVersionInput) { in.ProcessingState = string(model.KeyVersionResealing) }),
 			expErr: nil,
 		},
 		{

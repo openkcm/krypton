@@ -30,6 +30,8 @@ package orchestrator
 
 import (
 	"context"
+	"errors"
+	"fmt"
 
 	"github.com/openkcm/orbital"
 
@@ -40,86 +42,175 @@ const (
 	AnnounceKey   = "announce-key"
 	ActivateKey   = "activate-key"
 	RotateKey     = "rotate-key"
-	ResealKey     = "reseal-key"
+	ResumeKey     = "resume-key"
 	SuspendKey    = "suspend-key"
 	DeactivateKey = "deactivate-key"
 	CompromiseKey = "compromise-key"
 	DestroyKey    = "destroy-key"
 )
 
+const (
+	versionPhase     = "version"
+	materializePhase = "materialize"
+	reconcilePhase   = "reconcile"
+	applyPhase       = "apply"
+)
+
+var (
+	ErrNoPhasesConfigured = errors.New("no phases configured")
+	ErrInvalidPhaseType   = errors.New("phase must be a string")
+	ErrUnknownPhase       = errors.New("unknown phase")
+)
+
+// TODO: Distinguish activation, rotation, and resume failures
 type HandlerConfig struct {
-	handlerType      string
-	toState          model.KeyLifeCycleState
-	operatorPipeline operatorPipelineFunc
+	handlerType string
+	toState     model.KeyLifeCycleState
+	toStatus    model.KeyProcessingStatus
+	// skipIfCompleted skips keys already in toState with completed processing.
+	skipIfCompleted bool
+	// Each phase runs in a separate transaction.
+	phases []operatorPhase
 }
 
 func AnnounceHandlerConfig() HandlerConfig {
 	return HandlerConfig{
-		handlerType: AnnounceKey,
-		toState:     model.KeyLifeCyclePreActivation,
+		handlerType:     AnnounceKey,
+		toState:         model.KeyLifeCyclePreActivation,
+		toStatus:        model.KeyProcessingPending,
+		skipIfCompleted: true,
 	}
 }
 
 func ActivateHandlerConfig() HandlerConfig {
 	return HandlerConfig{
-		handlerType: ActivateKey,
-		toState:     model.KeyLifeCycleActive,
-		operatorPipeline: func(op *KeyOperator) []operatorStepFunc {
-			return []operatorStepFunc{
-				op.LoadKey,
-				op.ResolveKeyVersions,
-				op.GenerateAndSealLocalSecret,
-				op.UpsertRemoteKey,
-				op.UpsertRemoteKeyVersion,
-				op.MarkKeyCompleted,
-			}
+		handlerType:     ActivateKey,
+		toState:         model.KeyLifeCycleActive,
+		toStatus:        model.KeyProcessingPending,
+		skipIfCompleted: true,
+		phases: []operatorPhase{
+			{
+				name: versionPhase,
+				pipeline: func(op *KeyOperator) []operatorStepFunc {
+					return []operatorStepFunc{
+						op.LoadKey,
+						op.CreateVersion,
+					}
+				},
+			},
+			{
+				name:     materializePhase,
+				pipeline: materializeVersionPipeline,
+			},
+			{
+				name: reconcilePhase,
+				pipeline: func(op *KeyOperator) []operatorStepFunc {
+					return []operatorStepFunc{
+						op.LoadKey,
+						op.ReconcileKeySealing,
+						op.MarkKeyCompleted,
+					}
+				},
+			},
 		},
 	}
 }
 
+// TODO: Key and task completion are separate writes. A new rotation can start
+// before the previous task terminates, allowing its retries to interfere.
 func RotateHandlerConfig() HandlerConfig {
-	// TODO: Implement the rotation operator pipeline.
 	return HandlerConfig{
 		handlerType: RotateKey,
-	}
-}
-
-func ResealHandlerConfig() HandlerConfig {
-	// TODO: Implement the resealing operator pipeline.
-	return HandlerConfig{
-		handlerType: ResealKey,
+		toState:     model.KeyLifeCycleActive,
+		toStatus:    model.KeyProcessingRotating,
+		phases: []operatorPhase{
+			{
+				name: versionPhase,
+				pipeline: func(op *KeyOperator) []operatorStepFunc {
+					return []operatorStepFunc{
+						op.LoadKey,
+						op.BumpVersion,
+					}
+				},
+			},
+			{
+				name:     materializePhase,
+				pipeline: materializeVersionPipeline,
+			},
+			{
+				name: reconcilePhase,
+				pipeline: func(op *KeyOperator) []operatorStepFunc {
+					return []operatorStepFunc{
+						op.LoadKey,
+						op.ReconcileKeySealing,
+						op.ReconcileChildSealing,
+						op.MarkKeyCompleted,
+					}
+				},
+			},
+		},
 	}
 }
 
 func SuspendHandlerConfig() HandlerConfig {
 	return HandlerConfig{
-		handlerType:      SuspendKey,
-		toState:          model.KeyLifeCycleSuspended,
-		operatorPipeline: keyUpsertPipeline,
+		handlerType:     SuspendKey,
+		toState:         model.KeyLifeCycleSuspended,
+		toStatus:        model.KeyProcessingPending,
+		skipIfCompleted: true,
+		phases:          []operatorPhase{{name: applyPhase, pipeline: keyUpsertPipeline}},
+	}
+}
+
+// TODO: Wire rotation/resume into root registration, API routing, and action reporting.
+func ResumeHandlerConfig() HandlerConfig {
+	return HandlerConfig{
+		handlerType:     ResumeKey,
+		toState:         model.KeyLifeCycleActive,
+		toStatus:        model.KeyProcessingPending,
+		skipIfCompleted: true,
+		phases:          []operatorPhase{{name: applyPhase, pipeline: keyUpsertPipeline}},
 	}
 }
 
 func DeactivateHandlerConfig() HandlerConfig {
 	return HandlerConfig{
-		handlerType:      DeactivateKey,
-		toState:          model.KeyLifeCycleDeactivated,
-		operatorPipeline: keyUpsertPipeline,
+		handlerType:     DeactivateKey,
+		toState:         model.KeyLifeCycleDeactivated,
+		toStatus:        model.KeyProcessingPending,
+		skipIfCompleted: true,
+		phases:          []operatorPhase{{name: applyPhase, pipeline: keyUpsertPipeline}},
 	}
 }
 
 func CompromiseHandlerConfig() HandlerConfig {
 	return HandlerConfig{
-		handlerType:      CompromiseKey,
-		toState:          model.KeyLifeCycleCompromised,
-		operatorPipeline: keyUpsertPipeline,
+		handlerType:     CompromiseKey,
+		toState:         model.KeyLifeCycleCompromised,
+		toStatus:        model.KeyProcessingPending,
+		skipIfCompleted: true,
+		phases:          []operatorPhase{{name: applyPhase, pipeline: keyUpsertPipeline}},
 	}
 }
 
 func DestroyHandlerConfig() HandlerConfig {
 	return HandlerConfig{
-		handlerType:      DestroyKey,
-		toState:          model.KeyLifeCycleDestroyed,
-		operatorPipeline: nil,
+		handlerType:     DestroyKey,
+		toState:         model.KeyLifeCycleDestroyed,
+		toStatus:        model.KeyProcessingPending,
+		skipIfCompleted: true,
+		phases:          []operatorPhase{},
+	}
+}
+
+func materializeVersionPipeline(op *KeyOperator) []operatorStepFunc {
+	return []operatorStepFunc{
+		op.LoadKey,
+		op.LoadTargetKeyVersion,
+		op.GenerateAndSealLocalSecret,
+		op.UpsertRemoteKey,
+		op.UpsertRemoteKeyVersion,
+		op.MarkKeyVersionUsable,
 	}
 }
 
@@ -164,4 +255,47 @@ type OrbitalHandlers struct {
 	TaskResolvers []OrbitalTaskResolver
 	GroupHandlers []OrbitalJobGroupHandler
 	TaskHandlers  []OrbitalTaskHandler
+}
+
+type operatorPhase struct {
+	name     string
+	pipeline operatorPipelineFunc
+}
+
+type resolvedPhase struct {
+	current  operatorPhase
+	nextName string
+}
+
+func (p resolvedPhase) isLast() bool {
+	return p.nextName == ""
+}
+
+func (cfg HandlerConfig) resolvePhase(state *orbital.WorkingState) (resolvedPhase, error) {
+	if len(cfg.phases) == 0 {
+		return resolvedPhase{}, fmt.Errorf("%w: %s", ErrNoPhasesConfigured, cfg.handlerType)
+	}
+
+	name := cfg.phases[0].name
+	if value, exists := state.Value("phase"); exists {
+		var ok bool
+		name, ok = value.(string)
+		if !ok {
+			return resolvedPhase{}, ErrInvalidPhaseType
+		}
+	}
+
+	for i, phase := range cfg.phases {
+		if phase.name != name {
+			continue
+		}
+
+		result := resolvedPhase{current: phase}
+		if i+1 < len(cfg.phases) {
+			result.nextName = cfg.phases[i+1].name
+		}
+		return result, nil
+	}
+
+	return resolvedPhase{}, fmt.Errorf("%w: %q", ErrUnknownPhase, name)
 }

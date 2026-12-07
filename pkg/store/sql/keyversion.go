@@ -144,6 +144,10 @@ func (s *KeyVersionStore) ListKeyVersions(ctx context.Context, query store.ListK
 	}
 	defer rows.Close()
 
+	return scanKeyVersions(rows)
+}
+
+func scanKeyVersions(rows *sql.Rows) (store.ListKeyVersionsResult, error) {
 	var keyVersions []model.KeyVersion
 	for rows.Next() {
 		var kv model.KeyVersion
@@ -176,6 +180,42 @@ func (s *KeyVersionStore) ListKeyVersions(ctx context.Context, query store.ListK
 	}
 
 	return store.ListKeyVersionsResult{KeyVersions: keyVersions}, nil
+}
+
+func (s *KeyVersionStore) ListStaleKeyVersions(ctx context.Context, q store.ListStaleKeyVersionsQuery) (store.ListKeyVersionsResult, error) {
+	if q.TenantID == "" || (q.KeyID == "" && q.ParentKeyID == "") || q.Limit < 1 {
+		return store.ListKeyVersionsResult{}, store.ErrKeyVersionQueryInvalid
+	}
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT v.tenant_id, v.key_id, v.version, v.revision, v.parent_key_id,
+		       v.parent_key_version, v.life_cycle_state, v.processing_state,
+		       v.labels, v.created_at, v.updated_at
+		FROM key_versions v
+		JOIN keys k ON k.tenant_id = v.tenant_id AND k.id = v.key_id
+		WHERE v.tenant_id = $1
+		  AND ($2 = '' OR v.key_id = NULLIF($2, '')::uuid)
+		  AND ($3 = '' OR v.parent_key_id = NULLIF($3, '')::uuid)
+		  AND k.life_cycle_state <> 'destroyed'
+		  AND v.life_cycle_state <> 'destroyed'
+		  AND v.processing_state = 'usable'
+		  AND NOT EXISTS (
+		      SELECT 1 FROM key_versions newer
+		      WHERE newer.tenant_id = v.tenant_id AND newer.key_id = v.key_id
+		        AND newer.version = v.version AND newer.revision > v.revision
+		        AND newer.processing_state = 'usable'
+		  )
+		  AND EXISTS (
+		      SELECT 1 FROM key_versions p
+		      WHERE p.tenant_id = v.tenant_id AND p.key_id = v.parent_key_id
+		        AND p.processing_state = 'usable' AND p.version > v.parent_key_version
+		  )
+		ORDER BY v.key_id, v.version
+		LIMIT $4`, q.TenantID, q.KeyID, q.ParentKeyID, q.Limit)
+	if err != nil {
+		return store.ListKeyVersionsResult{}, err
+	}
+	defer rows.Close()
+	return scanKeyVersions(rows)
 }
 
 func (s *KeyVersionStore) UpdateKeyVersionStates(ctx context.Context, query store.UpdateKeyVersionStatesQuery) error {

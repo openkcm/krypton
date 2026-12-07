@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/json/v2"
+	"errors"
 	"net"
 	"os"
 	"strings"
@@ -48,6 +49,158 @@ import (
 )
 
 const rootName = "root"
+
+// newPublicationEnv provides parent material and local bindings through K2.
+func newPublicationEnv(t *testing.T) (*taskTestEnv, parentChain) {
+	t.Helper()
+	env := newTaskTestEnv(t)
+	mgr, err := keyprocessor.NewManager(t.Context(), keyprocessor.ManagerConfig{
+		KeyStore: env.rootKs, KeyVersionStore: env.rootKvs, RootManager: env.rootMgr,
+		Hierarchy: env.hierarchy,
+		Bindings: map[model.KeyKind]spec.KeyBinding{
+			"K0": newTestBinding(t), "K1": newTestBinding(t), "K2": newTestBinding(t),
+		},
+	})
+	require.NoError(t, err)
+	env.mgr = mgr
+	pc := createParentChain(t, env.rootMgr, env.rootKs, env.rootKvs, env.tenant.ID, rootName)
+	_, err = mgr.GenerateAndSealSecret(t.Context(), keyprocessor.GenerateAndSealSecretRequest{
+		KeyVersion: pc.kv1, AAD: pc.kv1.AAD(), KeyKind: pc.key1.Kind,
+	})
+	require.NoError(t, err)
+	return env, pc
+}
+
+// newTestKeyOperator assigns the input key without invoking any operator steps.
+func newTestKeyOperator(env *taskTestEnv, key model.Key, state *orbital.WorkingState) *orchestrator.KeyOperator {
+	p := orchestrator.NewKeyOperator(orchestrator.KeyOperatorConfig{
+		Manager: env.mgr, RootConfig: env.rootCfg, WorkingState: state,
+		Stores: store.Stores{Keys: env.rootKs, KeyVersions: env.rootKvs},
+	})
+	p.Key = &key
+	return p
+}
+
+func targetWorkingState(kv model.KeyVersion) *orbital.WorkingState {
+	state := &orbital.WorkingState{}
+	state.Set("target_version", kv.Version)
+	state.Set("target_revision", kv.Revision)
+	return state
+}
+
+func assertTargetVersion(t *testing.T, state *orbital.WorkingState, kv model.KeyVersion) {
+	t.Helper()
+	version, ok := state.Value("target_version")
+	require.True(t, ok)
+	assert.Equal(t, kv.Version, version)
+	revision, ok := state.Value("target_revision")
+	require.True(t, ok)
+	assert.Equal(t, kv.Revision, revision)
+}
+
+func createActivatingVersion(t *testing.T, versions store.KeyVersion, key model.Key) model.KeyVersion {
+	t.Helper()
+	var parentVersion *int
+	if key.ParentID != nil {
+		parents, err := versions.ListKeyVersions(t.Context(), store.ListKeyVersionsQuery{
+			TenantID: key.TenantID, KeyID: *key.ParentID,
+			OrderBy: []store.KeyVersionOrder{store.KeyVersionOrderVersionDesc}, Limit: 1,
+		})
+		require.NoError(t, err)
+		require.Len(t, parents.KeyVersions, 1)
+		parentVersion = new(parents.KeyVersions[0].Version)
+	}
+	return createKeyVersion(t, versions, key.TenantID, key.ID, 1, key.ParentID, parentVersion, func(kv *model.KeyVersion) {
+		kv.ProcessingState = model.KeyVersionActivating
+		kv.LifeCycleState = key.LifeCycleState
+	})
+}
+
+// createMaterialVersion seeds a usable version and its vault material directly.
+func createMaterialVersion(t *testing.T, env *taskTestEnv, key model.Key, version int, parent model.KeyVersion) model.KeyVersion {
+	t.Helper()
+	kv := createKeyVersion(t, env.rootKvs, key.TenantID, key.ID, version, &parent.KeyID, &parent.Version)
+	_, err := env.mgr.GenerateAndSealSecret(t.Context(), keyprocessor.GenerateAndSealSecretRequest{
+		KeyVersion: kv, AAD: kv.AAD(), KeyKind: key.Kind,
+	})
+	require.NoError(t, err)
+	return kv
+}
+
+func getKeyVersion(t *testing.T, versions store.KeyVersion, key model.Key, version, revision int) model.KeyVersion {
+	t.Helper()
+	result, err := versions.GetKeyVersion(t.Context(), store.GetKeyVersionQuery{
+		TenantID: key.TenantID, KeyID: key.ID, Version: version, Revision: revision,
+	})
+	require.NoError(t, err)
+	return result.KeyVersion
+}
+
+func assertVersionCount(t *testing.T, versions store.KeyVersion, key model.Key, count int) {
+	t.Helper()
+	result, err := versions.ListKeyVersions(t.Context(), store.ListKeyVersionsQuery{
+		TenantID: key.TenantID, KeyID: key.ID,
+	})
+	require.NoError(t, err)
+	assert.Len(t, result.KeyVersions, count)
+}
+
+func material(t *testing.T, mgr *keyprocessor.Manager, key model.Key, version int) []byte {
+	t.Helper()
+	secret, err := mgr.ExportSecret(t.Context(), keyprocessor.ExportSecretRequest{
+		TenantID: key.TenantID, KeyID: key.ID, KeyVersion: version,
+	})
+	require.NoError(t, err)
+	defer secret.Data.Destroy()
+	return append([]byte(nil), secret.Data.SecureBytes()...)
+}
+
+func newTaskRequest(t *testing.T, key model.Key) orbital.TaskRequest {
+	t.Helper()
+	return orbital.TaskRequest{TaskID: uuid.New(), Data: taskDataForKey(t, key)}
+}
+
+func runTaskPhase(t *testing.T, h *orchestrator.TaskHandler, req *orbital.TaskRequest) orbital.TaskResponse {
+	t.Helper()
+	resp := orbital.ExecuteHandler(t.Context(), h.Handle, *req)
+	require.NotEqual(t, string(orbital.TaskStatusFailed), resp.Status, resp.ErrorMessage)
+	req.WorkingState = resp.WorkingState
+	return resp
+}
+
+func runTaskToCompletion(t *testing.T, h *orchestrator.TaskHandler, req *orbital.TaskRequest) {
+	t.Helper()
+	for range 20 {
+		if runTaskPhase(t, h, req).Status == string(orbital.TaskStatusDone) {
+			return
+		}
+	}
+	t.Fatal("task did not complete after 20 handler invocations")
+}
+
+func beginRotation(t *testing.T, env *taskTestEnv, key model.Key) (*orchestrator.TaskHandler, orbital.TaskRequest) {
+	t.Helper()
+	require.NoError(t, env.rootKs.UpdateKeyStates(t.Context(), store.UpdateKeyStatesQuery{
+		ID: key.ID, TenantID: key.TenantID,
+		FromState: []model.KeyLifeCycleState{model.KeyLifeCycleActive}, ToState: model.KeyLifeCycleActive,
+		FromStatus: []model.KeyProcessingStatus{model.KeyProcessingCompleted}, ToStatus: model.KeyProcessingRotating,
+	}))
+	return env.handler(t, orchestrator.RotateHandlerConfig()), newTaskRequest(t, key)
+}
+
+// Reject the transaction after the phase ran, including any working-state writes.
+type rollbackPhase struct {
+	store.Transactor
+}
+
+func (r rollbackPhase) Transaction(ctx context.Context, fn store.TransactionFunc) error {
+	return r.Transactor.Transaction(ctx, func(ctx context.Context, stores store.Stores) error {
+		if err := fn(ctx, stores); err != nil {
+			return err
+		}
+		return errors.New("phase commit failed")
+	})
+}
 
 // ---------------------------------------------------------------------------
 // Postgres container (shared across all tests in the package)
@@ -430,12 +583,22 @@ func emptyRegistry(t *testing.T) *grpcconn.Registry {
 // Task runner
 // ---------------------------------------------------------------------------
 
+// runTask follows immediate transitions until the task finishes or requests a wait.
 func runTask(t *testing.T, h orchestrator.OrbitalTaskHandler, payload []byte) orbital.TaskResponse {
 	t.Helper()
-	return orbital.ExecuteHandler(t.Context(), orbital.HandlerFunc(h.Handle), orbital.TaskRequest{
+	req := orbital.TaskRequest{
 		TaskID: uuid.NewV7(),
 		Data:   payload,
-	})
+	}
+	for range 10 {
+		resp := orbital.ExecuteHandler(t.Context(), orbital.HandlerFunc(h.Handle), req)
+		if resp.Status != string(orbital.TaskStatusProcessing) || resp.ReconcileAfterSec > 0 {
+			return resp
+		}
+		req.WorkingState = resp.WorkingState
+	}
+	t.Fatal("task exceeded 10 consecutive handler invocations without completing, failing, or requesting a wait")
+	return orbital.TaskResponse{}
 }
 
 // ---------------------------------------------------------------------------
@@ -487,7 +650,7 @@ func applyResponse(t *testing.T, err error) orbital.TaskResponse {
 
 	resp := orbital.ExecuteHandler(t.Context(), orbital.HandlerFunc(
 		func(_ context.Context, _ orbital.HandlerRequest, r *orbital.HandlerResponse) {
-			_ = or.Apply(r)
+			or.Apply(r)
 		},
 	), orbital.TaskRequest{TaskID: uuid.New(), Type: "test"})
 	return resp
