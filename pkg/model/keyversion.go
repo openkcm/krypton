@@ -10,15 +10,19 @@ import (
 type KeyVersionProcessingState string
 
 const (
-	KeyVersionUsable     KeyVersionProcessingState = "usable"
-	KeyVersionReWrapping KeyVersionProcessingState = "re-wrapping"
-	KeyVersionActivating KeyVersionProcessingState = "activating"
+	KeyVersionUsable        KeyVersionProcessingState = "usable"
+	KeyVersionReWrapping    KeyVersionProcessingState = "re-wrapping"
+	KeyVersionActivating    KeyVersionProcessingState = "activating"
+	KeyVersionDestroyed     KeyVersionProcessingState = "destroyed"
+	KeyVersionDestroyFailed KeyVersionProcessingState = "destroy-failed"
 )
 
 var allKeyVersionStates = map[KeyVersionProcessingState]struct{}{
-	KeyVersionUsable:     {},
-	KeyVersionReWrapping: {},
-	KeyVersionActivating: {},
+	KeyVersionUsable:        {},
+	KeyVersionReWrapping:    {},
+	KeyVersionActivating:    {},
+	KeyVersionDestroyed:     {},
+	KeyVersionDestroyFailed: {},
 }
 
 // KeyVersion tracks both the version (which key material is used) and the

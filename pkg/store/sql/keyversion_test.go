@@ -333,9 +333,9 @@ func TestListKeyVersions(t *testing.T) {
 	t.Run("should return keyversion based on the lifecycle state filter", func(t *testing.T) {
 		// when
 		result, err := kvStore.ListKeyVersions(ctx, store.ListKeyVersionsQuery{
-			TenantID:       tenant.ID,
-			KeyID:          key.ID,
-			LifeCycleState: model.KeyLifeCycleCompromised,
+			TenantID:        tenant.ID,
+			KeyID:           key.ID,
+			LifeCycleStates: []model.KeyLifeCycleState{model.KeyLifeCycleCompromised},
 		})
 
 		// then
@@ -347,11 +347,11 @@ func TestListKeyVersions(t *testing.T) {
 	t.Run("should get the latest keyversion based on the lifecycle state filter", func(t *testing.T) {
 		// when
 		result, err := kvStore.ListKeyVersions(ctx, store.ListKeyVersionsQuery{
-			TenantID:       tenant.ID,
-			KeyID:          key.ID,
-			LifeCycleState: model.KeyLifeCycleActive,
-			OrderBy:        []store.KeyVersionOrder{store.KeyVersionOrderVersionDesc, store.KeyVersionOrderRevisionDesc},
-			Limit:          1,
+			TenantID:        tenant.ID,
+			KeyID:           key.ID,
+			LifeCycleStates: []model.KeyLifeCycleState{model.KeyLifeCycleActive},
+			OrderBy:         []store.KeyVersionOrder{store.KeyVersionOrderVersionDesc, store.KeyVersionOrderRevisionDesc},
+			Limit:           1,
 		})
 
 		// then
@@ -360,6 +360,38 @@ func TestListKeyVersions(t *testing.T) {
 		assert.Equal(t, model.KeyLifeCycleActive, result.KeyVersions[0].LifeCycleState)
 		assert.Equal(t, 2, result.KeyVersions[0].Version)
 		assert.Equal(t, 3, result.KeyVersions[0].Revision)
+	})
+
+	t.Run("should return key versions matching any of multiple lifecycle states", func(t *testing.T) {
+		// when — Compromised (version 1, revision 1) and PreActivation (version 1, revision 2)
+		result, err := kvStore.ListKeyVersions(ctx, store.ListKeyVersionsQuery{
+			TenantID:        tenant.ID,
+			KeyID:           key.ID,
+			LifeCycleStates: []model.KeyLifeCycleState{model.KeyLifeCycleCompromised, model.KeyLifeCyclePreActivation},
+		})
+
+		// then
+		assert.NoError(t, err)
+		require.Len(t, result.KeyVersions, 2)
+		for _, kv := range result.KeyVersions {
+			assert.Contains(t,
+				[]model.KeyLifeCycleState{model.KeyLifeCycleCompromised, model.KeyLifeCyclePreActivation},
+				kv.LifeCycleState,
+			)
+		}
+	})
+
+	t.Run("should return empty slice when no lifecycle state matches", func(t *testing.T) {
+		// when — Deactivated is not present in the seed data
+		result, err := kvStore.ListKeyVersions(ctx, store.ListKeyVersionsQuery{
+			TenantID:        tenant.ID,
+			KeyID:           key.ID,
+			LifeCycleStates: []model.KeyLifeCycleState{model.KeyLifeCycleDeactivated},
+		})
+
+		// then
+		assert.NoError(t, err)
+		assert.Empty(t, result.KeyVersions)
 	})
 
 	t.Run("should return empty slice when no matches", func(t *testing.T) {
@@ -442,7 +474,7 @@ func TestUpdateKeyVersionStates(t *testing.T) {
 	tenant := createTenant(t, tenantStore)
 
 	t.Run("should update processing state", func(t *testing.T) {
-		//given
+		// given
 		// seed: version "1" with revision 1 (usable)
 		key := model.NewKey(tenant.ID, "kv-update-key-"+uuid.New().String(), "K1", nil, "key-1", nil)
 		require.NoError(t, keyStore.CreateKey(ctx, key))
@@ -477,7 +509,7 @@ func TestUpdateKeyVersionStates(t *testing.T) {
 	})
 
 	t.Run("should return error if", func(t *testing.T) {
-		//given
+		// given
 		// seed: version "1" with revision 1 (usable)
 		key := model.NewKey(tenant.ID, "kv-update-key-"+uuid.New().String(), "K1", nil, "key-2", nil)
 		require.NoError(t, keyStore.CreateKey(ctx, key))
