@@ -1879,6 +1879,7 @@ func TestMarkKeyVersionUsable(t *testing.T) {
 
 type staleKeyVersionsStore struct {
 	store.KeyVersion
+
 	versions []model.KeyVersion
 }
 
