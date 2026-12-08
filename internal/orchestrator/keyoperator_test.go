@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"math"
 	"strconv"
 	"testing"
 	"uuid"
@@ -828,33 +829,46 @@ func TestMarkKeyFailed(t *testing.T) {
 
 		// then
 		require.NotNil(t, or)
+		assert.Contains(t, or.Error(), orchestrator.ErrInternal.Error()+": key is nil")
+		assert.NoError(t, or.CheckRollback())
 		assert.Equal(t, string(orbital.TaskStatusFailed), applyResponse(t, or).Status)
 	})
 
-	t.Run("should update key processing state to failed and return OrbitalFail", func(t *testing.T) {
-		// given
-		key := createKey(t, kStore, model.Key{
-			TenantID: tenant.ID, Kind: "K0", ManagedBy: rootName,
-			LifeCycleState:     model.KeyLifeCycleActive,
-			KeyProcessingState: model.KeyProcessingState{Status: model.KeyProcessingPending},
-		})
-		p := orchestrator.NewKeyOperator(
-			orchestrator.KeyOperatorConfig{
-				Manager:    nil,
-				RootConfig: cfg,
-				Registry:   nil,
-				Stores:     stores,
+	for _, tc := range []struct {
+		status    model.KeyProcessingStatus
+		lifecycle model.KeyLifeCycleState
+	}{
+		{model.KeyProcessingPending, model.KeyLifeCycleActive},
+		{model.KeyProcessingRotating, model.KeyLifeCycleActive},
+		{model.KeyProcessingPending, model.KeyLifeCycleSuspended},
+	} {
+		t.Run("should fail "+string(tc.status)+" "+string(tc.lifecycle)+" key", func(t *testing.T) {
+			// given
+			key := createKey(t, kStore, model.Key{
+				TenantID: tenant.ID, Kind: "K0", ManagedBy: rootName,
+				LifeCycleState:     tc.lifecycle,
+				KeyProcessingState: model.KeyProcessingState{Status: tc.status},
 			})
-		p.Key = &key
+			p := orchestrator.NewKeyOperator(
+				orchestrator.KeyOperatorConfig{
+					Manager:    nil,
+					RootConfig: cfg,
+					Registry:   nil,
+					Stores:     stores,
+				})
+			p.Key = &key
 
-		// when
-		or := p.MarkKeyFailed(t.Context(), errors.New("seal failed"))
+			// when
+			or := p.MarkKeyFailed(t.Context(), errors.New("seal failed"))
 
-		// then
-		require.NotNil(t, or)
-		assert.Equal(t, string(orbital.TaskStatusFailed), applyResponse(t, or).Status)
-		assertKeyState(t, kStore, key, model.KeyProcessingFailed, model.KeyLifeCycleActive)
-	})
+			// then
+			require.NotNil(t, or)
+			assert.Contains(t, or.Error(), "seal failed")
+			assert.NoError(t, or.CheckRollback())
+			assert.Equal(t, string(orbital.TaskStatusFailed), applyResponse(t, or).Status)
+			assertKeyState(t, kStore, key, model.KeyProcessingFailed, tc.lifecycle)
+		})
+	}
 
 	t.Run("should return OrbitalContinue when DB update fails", func(t *testing.T) {
 		// given
@@ -885,7 +899,9 @@ func TestMarkKeyFailed(t *testing.T) {
 
 		// then
 		require.NotNil(t, or)
-		assert.Equal(t, string(orbital.TaskStatusProcessing), applyResponse(t, or).Status)
+		assert.Error(t, or.CheckRollback())
+		assert.NotContains(t, or.Error(), "original error")
+		assertTaskRetry(t, applyResponse(t, or))
 	})
 }
 
@@ -1217,6 +1233,7 @@ func TestUpsertRemoteKeyVersion(t *testing.T) {
 
 		// then
 		require.NotNil(t, or)
+		assert.Contains(t, or.Error(), orchestrator.ErrInternal.Error()+": key is nil")
 		assert.Equal(t, string(orbital.TaskStatusFailed), applyResponse(t, or).Status)
 	})
 
@@ -1237,6 +1254,7 @@ func TestUpsertRemoteKeyVersion(t *testing.T) {
 
 		// then
 		require.NotNil(t, or)
+		assert.Contains(t, or.Error(), orchestrator.ErrInternal.Error()+": key version is nil")
 		assert.Equal(t, string(orbital.TaskStatusFailed), applyResponse(t, or).Status)
 		assertKeyState(t, kStore, key, model.KeyProcessingFailed, model.KeyLifeCycleActive)
 	})
@@ -1416,16 +1434,25 @@ func TestMarkKeyCompleted(t *testing.T) {
 
 		// then
 		require.NotNil(t, or)
+		assert.Contains(t, or.Error(), orchestrator.ErrInternal.Error()+": key is nil")
+		assert.NoError(t, or.CheckRollback())
 		assert.Equal(t, string(orbital.TaskStatusFailed), applyResponse(t, or).Status)
 	})
 
-	for _, status := range []model.KeyProcessingStatus{model.KeyProcessingPending, model.KeyProcessingRotating} {
-		t.Run("should complete "+string(status)+" key", func(t *testing.T) {
+	for _, tc := range []struct {
+		status    model.KeyProcessingStatus
+		lifecycle model.KeyLifeCycleState
+	}{
+		{model.KeyProcessingPending, model.KeyLifeCycleActive},
+		{model.KeyProcessingRotating, model.KeyLifeCycleActive},
+		{model.KeyProcessingPending, model.KeyLifeCycleSuspended},
+	} {
+		t.Run("should complete "+string(tc.status)+" "+string(tc.lifecycle)+" key", func(t *testing.T) {
 			// given
 			key := createKey(t, kStore, model.Key{
 				TenantID: tenant.ID, Kind: "K0", ManagedBy: rootName,
-				LifeCycleState:     model.KeyLifeCycleActive,
-				KeyProcessingState: model.KeyProcessingState{Status: status},
+				LifeCycleState:     tc.lifecycle,
+				KeyProcessingState: model.KeyProcessingState{Status: tc.status},
 			})
 			p := orchestrator.NewKeyOperator(
 				orchestrator.KeyOperatorConfig{
@@ -1441,7 +1468,7 @@ func TestMarkKeyCompleted(t *testing.T) {
 
 			// then
 			assert.Nil(t, or)
-			assertKeyState(t, kStore, key, model.KeyProcessingCompleted, model.KeyLifeCycleActive)
+			assertKeyState(t, kStore, key, model.KeyProcessingCompleted, tc.lifecycle)
 		})
 	}
 
@@ -1470,7 +1497,8 @@ func TestMarkKeyCompleted(t *testing.T) {
 
 		// then
 		require.NotNil(t, or)
-		assert.Equal(t, string(orbital.TaskStatusProcessing), applyResponse(t, or).Status)
+		assert.Error(t, or.CheckRollback())
+		assertTaskRetry(t, applyResponse(t, or))
 	})
 }
 
@@ -1585,6 +1613,44 @@ func TestExecuteKeyOperator(t *testing.T) {
 	})
 }
 
+func TestPositiveStateInt(t *testing.T) {
+	limit := math.Ldexp(1, strconv.IntSize-1)
+	largestFloatInt := math.Trunc(math.Nextafter(limit, 0))
+	for _, tc := range []struct {
+		name  string
+		value any
+		want  int // Zero indicates an invalid value.
+	}{
+		{name: "integer", value: 1, want: 1},
+		{name: "maximum integer", value: math.MaxInt, want: math.MaxInt},
+		{name: "JSON number", value: float64(2), want: 2},
+		{name: "largest valid float", value: largestFloatInt, want: int(largestFloatInt)},
+		{name: "integer zero", value: 0},
+		{name: "negative integer", value: -1},
+		{name: "float zero", value: float64(0)},
+		{name: "negative float", value: float64(-1)},
+		{name: "fraction", value: 1.5},
+		{name: "overflow boundary", value: limit},
+		{name: "overflow", value: 1e30},
+		{name: "NaN", value: math.NaN()},
+		{name: "positive infinity", value: math.Inf(1)},
+		{name: "negative infinity", value: math.Inf(-1)},
+		{name: "string", value: "1"},
+		{name: "boolean", value: true},
+		{name: "nil", value: nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := orchestrator.PositiveStateInt(tc.value)
+			if tc.want == 0 {
+				require.ErrorIs(t, err, orchestrator.ErrInternal)
+			} else {
+				require.NoError(t, err)
+			}
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
 func TestLoadTargetKeyVersion(t *testing.T) {
 	t.Run("should fail if key is nil", func(t *testing.T) {
 		p := orchestrator.NewKeyOperator(orchestrator.KeyOperatorConfig{})
@@ -1636,6 +1702,26 @@ func TestLoadTargetKeyVersion(t *testing.T) {
 		})
 	}
 
+	t.Run("should load target from JSON working state", func(t *testing.T) {
+		env := newTaskTestEnv(t)
+		key := createKey(t, env.rootKs, model.Key{TenantID: env.tenant.ID, Kind: "K0"})
+		kv := createKeyVersion(t, env.rootKvs, key.TenantID, key.ID, 1, nil, nil, func(kv *model.KeyVersion) {
+			kv.Revision = 2
+			kv.ProcessingState = model.KeyVersionActivating
+		})
+		var values map[string]any
+		require.NoError(t, json.Unmarshal([]byte(`{"target_version":1,"target_revision":2}`), &values))
+		state := &orbital.WorkingState{}
+		for key, value := range values {
+			state.Set(key, value)
+		}
+		p := newTestKeyOperator(env, key, state)
+
+		require.Nil(t, p.LoadTargetKeyVersion(t.Context()))
+		require.NotNil(t, p.KeyVersion)
+		assert.Equal(t, kv, *p.KeyVersion)
+	})
+
 	for _, exists := range []bool{false, true} {
 		name := "should reject missing revision"
 		if exists {
@@ -1675,9 +1761,15 @@ func TestLoadTargetKeyVersion(t *testing.T) {
 	for _, checkpoint := range []string{
 		`{}`,
 		`{"target_version":1}`,
+		`{"target_revision":1}`,
+		`{"target_version":null,"target_revision":1}`,
+		`{"target_version":1,"target_revision":null}`,
 		`{"target_version":0,"target_revision":1}`,
 		`{"target_version":1,"target_revision":-1}`,
 		`{"target_version":1.5,"target_revision":1}`,
+		`{"target_version":1,"target_revision":1.5}`,
+		`{"target_version":1e30,"target_revision":1}`,
+		`{"target_version":1,"target_revision":1e30}`,
 		`{"target_version":"1","target_revision":1}`,
 	} {
 		t.Run("should reject invalid identity "+checkpoint, func(t *testing.T) {
@@ -1706,6 +1798,43 @@ func TestLoadTargetKeyVersion(t *testing.T) {
 }
 
 func TestMarkKeyVersionUsable(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		keyVersion *model.KeyVersion
+		wantError  string
+	}{
+		{name: "missing key and version", wantError: "key is nil"},
+		{name: "missing key", keyVersion: &model.KeyVersion{}, wantError: "key is nil"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := orchestrator.NewKeyOperator(orchestrator.KeyOperatorConfig{})
+			p.KeyVersion = tc.keyVersion
+
+			or := p.MarkKeyVersionUsable(t.Context())
+
+			require.NotNil(t, or)
+			assert.Contains(t, or.Error(), orchestrator.ErrInternal.Error()+": "+tc.wantError)
+			assertTaskFailed(t, applyResponse(t, or))
+		})
+	}
+
+	t.Run("should fail key if key version is nil", func(t *testing.T) {
+		env := newTaskTestEnv(t)
+		key := createKey(t, env.rootKs, model.Key{
+			TenantID: env.tenant.ID, Kind: "K0", LifeCycleState: model.KeyLifeCycleActive,
+			KeyProcessingState: model.KeyProcessingState{Status: model.KeyProcessingPending},
+		})
+		p := newTestKeyOperator(env, key, nil)
+
+		or := p.MarkKeyVersionUsable(t.Context())
+
+		require.NotNil(t, or)
+		assert.Contains(t, or.Error(), orchestrator.ErrInternal.Error()+": key version is nil")
+		assertTaskFailed(t, applyResponse(t, or))
+		require.NoError(t, or.CheckRollback())
+		assertKeyState(t, env.rootKs, key, model.KeyProcessingFailed, model.KeyLifeCycleActive)
+	})
+
 	for _, processing := range []model.KeyVersionProcessingState{model.KeyVersionActivating, model.KeyVersionUsable} {
 		t.Run("should mark "+string(processing)+" target usable with key lifecycle", func(t *testing.T) {
 			// given
@@ -1746,6 +1875,15 @@ func TestMarkKeyVersionUsable(t *testing.T) {
 		assertTaskRetry(t, applyResponse(t, or))
 		require.Error(t, or.CheckRollback())
 	})
+}
+
+type staleKeyVersionsStore struct {
+	store.KeyVersion
+	versions []model.KeyVersion
+}
+
+func (s staleKeyVersionsStore) ListStaleKeyVersions(context.Context, store.ListStaleKeyVersionsQuery) (store.ListKeyVersionsResult, error) {
+	return store.ListKeyVersionsResult{KeyVersions: s.versions}, nil
 }
 
 func TestReconcileKeySealing(t *testing.T) {
@@ -1806,6 +1944,32 @@ func TestReconcileKeySealing(t *testing.T) {
 		assert.Equal(t, model.KeyVersionUsable, getKeyVersion(t, env.rootKvs, key, 1, 2).ProcessingState)
 		assert.Equal(t, want, material(t, env.mgr, key, 1))
 		assertVersionCount(t, env.rootKvs, key, 2)
+	})
+
+	t.Run("should retry without creating a revision when stale version has no parent key ID", func(t *testing.T) {
+		env, pc := newPublicationEnv(t)
+		stale := pc.kv1
+		stale.ParentKeyID = nil
+		// SQL discovery excludes missing parents; inject a malformed result to exercise the guard.
+		p := orchestrator.NewKeyOperator(orchestrator.KeyOperatorConfig{
+			Stores: store.Stores{
+				Keys: env.rootKs,
+				KeyVersions: staleKeyVersionsStore{
+					KeyVersion: env.rootKvs,
+					versions:   []model.KeyVersion{stale},
+				},
+			},
+		})
+		p.Key = &pc.key1
+
+		or := p.ReconcileKeySealing(t.Context())
+
+		require.NotNil(t, or)
+		assertTaskRetry(t, applyResponse(t, or))
+		assert.ErrorIs(t, or.CheckRollback(), keyprocessor.ErrInvalidResealRequest)
+		assert.Contains(t, or.Error(), "missing parent key ID")
+		assertVersionCount(t, env.rootKvs, pc.key1, 1)
+		assert.Equal(t, pc.kv1, getKeyVersion(t, env.rootKvs, pc.key1, pc.kv1.Version, pc.kv1.Revision))
 	})
 
 	t.Run("should retry when resealing material fails", func(t *testing.T) {

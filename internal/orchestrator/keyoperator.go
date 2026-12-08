@@ -2,9 +2,10 @@ package orchestrator
 
 import (
 	"context"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"math"
+	"strconv"
 
 	"github.com/openkcm/orbital"
 	"google.golang.org/grpc"
@@ -98,14 +99,14 @@ func (m *KeyOperator) CreateVersion(ctx context.Context) *OrbitalOperatorError {
 	if _, or := m.isRootKey(ctx); or != nil {
 		return or
 	}
-	activating, or := m.latestKeyVersion(ctx, model.KeyVersionActivating)
+	activating, or := m.latestKeyVersionInProcState(ctx, model.KeyVersionActivating)
 	if or != nil {
 		return or
 	}
 	if activating != nil {
 		return m.rememberTargetVersion(*activating)
 	}
-	latest, or := m.latestKeyVersion(ctx, "")
+	latest, or := m.latestKeyVersionInProcState(ctx, "")
 	if or != nil {
 		return or
 	}
@@ -116,7 +117,7 @@ func (m *KeyOperator) CreateVersion(ctx context.Context) *OrbitalOperatorError {
 	if latest.ProcessingState == model.KeyVersionUsable {
 		return m.rememberTargetVersion(*latest)
 	}
-	return m.MarkKeyFailed(ctx, fmt.Errorf("%w: cannot activate version in processing state %q", ErrInternal, latest.ProcessingState))
+	return m.MarkKeyFailed(ctx, fmt.Errorf("%w: cannot activate key in processing state %q", ErrInternal, latest.ProcessingState))
 }
 
 // BumpVersion ensures the next material version, reusing unfinished activation.
@@ -128,14 +129,14 @@ func (m *KeyOperator) BumpVersion(ctx context.Context) *OrbitalOperatorError {
 	if root {
 		return m.MarkKeyFailed(ctx, errors.New("root material must be rotated through its provider"))
 	}
-	activating, or := m.latestKeyVersion(ctx, model.KeyVersionActivating)
+	activating, or := m.latestKeyVersionInProcState(ctx, model.KeyVersionActivating)
 	if or != nil {
 		return or
 	}
 	if activating != nil {
 		return m.rememberTargetVersion(*activating)
 	}
-	latest, or := m.latestKeyVersion(ctx, "")
+	latest, or := m.latestKeyVersionInProcState(ctx, "")
 	if or != nil {
 		return or
 	}
@@ -264,11 +265,8 @@ func (m *KeyOperator) UpsertRemoteKey(ctx context.Context) *OrbitalOperatorError
 
 // UpsertRemoteKeyVersion creates or updates the key version on its managing agent.
 func (m *KeyOperator) UpsertRemoteKeyVersion(ctx context.Context) *OrbitalOperatorError {
-	if m.Key == nil {
-		return OrbitalFail(fmt.Errorf("%w: key is nil", ErrInternal))
-	}
-	if m.KeyVersion == nil {
-		return m.MarkKeyFailed(ctx, fmt.Errorf("%w: key version is nil", ErrInternal))
+	if err := m.isComplete(); err != nil {
+		return m.MarkKeyFailed(ctx, err)
 	}
 
 	isLocal, or := m.isKeyLocal(ctx)
@@ -303,6 +301,9 @@ func (m *KeyOperator) UpsertRemoteKeyVersion(ctx context.Context) *OrbitalOperat
 
 // MarkKeyVersionUsable marks the target version usable.
 func (m *KeyOperator) MarkKeyVersionUsable(ctx context.Context) *OrbitalOperatorError {
+	if err := m.isComplete(); err != nil {
+		return m.MarkKeyFailed(ctx, err)
+	}
 	if err := markKeyVersionUsable(ctx, m.cfg.Stores.KeyVersions, *m.KeyVersion, m.Key.LifeCycleState); err != nil {
 		return OrbitalContinue(err)
 	}
@@ -325,6 +326,18 @@ func (m *KeyOperator) ReconcileChildSealing(ctx context.Context) *OrbitalOperato
 
 // MarkKeyCompleted marks key processing completed.
 func (m *KeyOperator) MarkKeyCompleted(ctx context.Context) *OrbitalOperatorError {
+	return m.setKeyToProcState(ctx, model.KeyProcessingCompleted)
+}
+
+// MarkKeyFailed marks key processing failed and returns the failure.
+func (m *KeyOperator) MarkKeyFailed(ctx context.Context, failedErr error) *OrbitalOperatorError {
+	if or := m.setKeyToProcState(ctx, model.KeyProcessingFailed); or != nil {
+		return or
+	}
+	return OrbitalFail(failedErr)
+}
+
+func (m *KeyOperator) setKeyToProcState(ctx context.Context, status model.KeyProcessingStatus) *OrbitalOperatorError {
 	if m.Key == nil {
 		return OrbitalFail(fmt.Errorf("%w: key is nil", ErrInternal))
 	}
@@ -336,35 +349,12 @@ func (m *KeyOperator) MarkKeyCompleted(ctx context.Context) *OrbitalOperatorErro
 		FromState:  []model.KeyLifeCycleState{key.LifeCycleState},
 		ToState:    key.LifeCycleState,
 		FromStatus: []model.KeyProcessingStatus{key.KeyProcessingState.Status},
-		ToStatus:   model.KeyProcessingCompleted,
+		ToStatus:   status,
 	})
 	if err != nil {
 		return OrbitalContinue(err)
 	}
 	return nil
-}
-
-// MarkKeyFailed marks key processing failed and returns the failure.
-func (m *KeyOperator) MarkKeyFailed(ctx context.Context, failedErr error) *OrbitalOperatorError {
-	if m.Key == nil {
-		return OrbitalFail(fmt.Errorf("%w: key is nil", ErrInternal))
-	}
-
-	ks := m.cfg.Stores.Keys
-	key := m.Key
-
-	err := ks.UpdateKeyStates(ctx, store.UpdateKeyStatesQuery{
-		ID:         key.ID,
-		TenantID:   key.TenantID,
-		FromState:  []model.KeyLifeCycleState{key.LifeCycleState},
-		ToState:    key.LifeCycleState,
-		FromStatus: []model.KeyProcessingStatus{key.KeyProcessingState.Status},
-		ToStatus:   model.KeyProcessingFailed,
-	})
-	if err != nil {
-		return OrbitalContinue(err)
-	}
-	return OrbitalFail(failedErr)
 }
 
 func (m *KeyOperator) createNewVersion(ctx context.Context, version int) *OrbitalOperatorError {
@@ -399,8 +389,8 @@ func (m *KeyOperator) createNewVersion(ctx context.Context, version int) *Orbita
 	return m.rememberTargetVersion(kv)
 }
 
-// latestKeyVersion returns nil when no version matches; an empty state matches all.
-func (m *KeyOperator) latestKeyVersion(ctx context.Context, state model.KeyVersionProcessingState) (*model.KeyVersion, *OrbitalOperatorError) {
+// latestKeyVersionInProcState returns nil when no version matches; an empty state matches all.
+func (m *KeyOperator) latestKeyVersionInProcState(ctx context.Context, state model.KeyVersionProcessingState) (*model.KeyVersion, *OrbitalOperatorError) {
 	result, err := m.cfg.Stores.KeyVersions.ListKeyVersions(ctx, store.ListKeyVersionsQuery{
 		TenantID:        m.Key.TenantID,
 		KeyID:           m.Key.ID,
@@ -433,25 +423,50 @@ func (m *KeyOperator) targetVersionQuery() (store.GetKeyVersionQuery, error) {
 	if m.cfg.WorkingState == nil {
 		return store.GetKeyVersionQuery{}, fmt.Errorf("%w: missing working state", ErrInternal)
 	}
-	version, _ := m.cfg.WorkingState.Value("target_version")
-	revision, _ := m.cfg.WorkingState.Value("target_revision")
-	data, err := json.Marshal(map[string]any{"version": version, "revision": revision})
+	version, versionOK := m.cfg.WorkingState.Value("target_version")
+	revision, revisionOK := m.cfg.WorkingState.Value("target_revision")
+	if !versionOK || !revisionOK {
+		return store.GetKeyVersionQuery{}, fmt.Errorf("%w: missing target version or revision", ErrInternal)
+	}
+	targetVersion, err := positiveStateInt(version)
 	if err != nil {
-		return store.GetKeyVersionQuery{}, err
+		return store.GetKeyVersionQuery{}, fmt.Errorf("target version: %w", err)
 	}
-	var target struct {
-		Version  int `json:"version"`
-		Revision int `json:"revision"`
-	}
-	if err := json.Unmarshal(data, &target); err != nil {
-		return store.GetKeyVersionQuery{}, err
-	}
-	if target.Version < 1 || target.Revision < 1 {
-		return store.GetKeyVersionQuery{}, fmt.Errorf("%w: invalid target version", ErrInternal)
+	targetRevision, err := positiveStateInt(revision)
+	if err != nil {
+		return store.GetKeyVersionQuery{}, fmt.Errorf("target revision: %w", err)
 	}
 	return store.GetKeyVersionQuery{
-		TenantID: m.Key.TenantID, KeyID: m.Key.ID, Version: target.Version, Revision: target.Revision,
+		TenantID: m.Key.TenantID, KeyID: m.Key.ID, Version: targetVersion, Revision: targetRevision,
 	}, nil
+}
+
+// positiveStateInt handles integers set directly and numbers decoded from JSON.
+func positiveStateInt(value any) (int, error) {
+	switch v := value.(type) {
+	case int:
+		if v > 0 {
+			return v, nil
+		}
+	case float64:
+		// The exclusive upper bound avoids rounding MaxInt upward.
+		limit := math.Ldexp(1, strconv.IntSize-1)
+		if v >= 1 && v < limit && math.Trunc(v) == v {
+			return int(v), nil
+		}
+	}
+	return 0, fmt.Errorf("%w: expected a positive integer, got %v (%T)",
+		ErrInternal, value, value)
+}
+
+func (m *KeyOperator) isComplete() error {
+	if m.Key == nil {
+		return fmt.Errorf("%w: key is nil", ErrInternal)
+	}
+	if m.KeyVersion == nil {
+		return fmt.Errorf("%w: key version is nil", ErrInternal)
+	}
+	return nil
 }
 
 func keyVersionRequest(kv model.KeyVersion) *keyversions.UpsertKeyVersionRequest {
@@ -521,7 +536,9 @@ func (m *KeyOperator) reconcileKeyVersionSealing(ctx context.Context, stale mode
 		Revision: stale.Revision + 1,
 	})
 	if errors.Is(err, store.ErrKeyVersionNotFound) {
-		// Stale-key discovery guarantees a parent-backed version.
+		if stale.ParentKeyID == nil {
+			return fmt.Errorf("%w: missing parent key ID", keyprocessor.ErrInvalidResealRequest)
+		}
 		parent, err := currentKeyVersion(ctx, stores.KeyVersions, stale.TenantID, *stale.ParentKeyID)
 		if err != nil {
 			return fmt.Errorf("resolve resealing parent: %w", err)
