@@ -50,6 +50,7 @@ var allKeyStatus = map[KeyProcessingStatus]struct{}{
 func AllProcessingStates() []KeyProcessingStatus {
 	return []KeyProcessingStatus{
 		KeyProcessingCompleted,
+		KeyProcessingRotating,
 		KeyProcessingPending,
 		KeyProcessingFailed,
 	}

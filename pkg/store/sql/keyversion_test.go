@@ -396,12 +396,60 @@ func TestListStaleKeyVersions(t *testing.T) {
 	t.Run("should select stale usable revisions", func(t *testing.T) {
 		tts := []struct {
 			name         string
-			keyDestroyed bool
+			parentState  model.KeyLifeCycleState
+			keyState     model.KeyLifeCycleState
 			versions     func(parent, child model.KeyVersion) []model.KeyVersion
 			wantRevision int
 		}{
 			{
 				name:         "newer usable parent version exists",
+				wantRevision: 1,
+			},
+			{
+				name:        "pre-activation parent",
+				parentState: model.KeyLifeCyclePreActivation,
+			},
+			{
+				name:        "suspended parent",
+				parentState: model.KeyLifeCycleSuspended,
+			},
+			{
+				name:        "deactivated parent",
+				parentState: model.KeyLifeCycleDeactivated,
+			},
+			{
+				name:        "compromised parent",
+				parentState: model.KeyLifeCycleCompromised,
+			},
+			{
+				name:        "destroyed parent",
+				parentState: model.KeyLifeCycleDestroyed,
+			},
+			{
+				name:     "pre-activation key",
+				keyState: model.KeyLifeCyclePreActivation,
+			},
+			{
+				name:         "suspended key",
+				keyState:     model.KeyLifeCycleSuspended,
+				wantRevision: 1,
+			},
+			{
+				name:         "deactivated key",
+				keyState:     model.KeyLifeCycleDeactivated,
+				wantRevision: 1,
+			},
+			{
+				name:         "compromised key",
+				keyState:     model.KeyLifeCycleCompromised,
+				wantRevision: 1,
+			},
+			{
+				name: "parent version lifecycle does not affect eligibility",
+				versions: func(parent, child model.KeyVersion) []model.KeyVersion {
+					parent.LifeCycleState = model.KeyLifeCycleDeactivated
+					return []model.KeyVersion{parent, child}
+				},
 				wantRevision: 1,
 			},
 			{
@@ -435,8 +483,8 @@ func TestListStaleKeyVersions(t *testing.T) {
 				},
 			},
 			{
-				name:         "destroyed key",
-				keyDestroyed: true,
+				name:     "destroyed key",
+				keyState: model.KeyLifeCycleDestroyed,
 			},
 			{
 				name: "destroyed key version",
@@ -495,10 +543,15 @@ func TestListStaleKeyVersions(t *testing.T) {
 				// given
 				tenant := createTenant(t, tenantStore)
 				parent := model.NewKey(tenant.ID, "parent", "K1", nil, "root", nil)
+				parent.LifeCycleState = model.KeyLifeCycleActive
+				if tt.parentState != "" {
+					parent.LifeCycleState = tt.parentState
+				}
 				require.NoError(t, keyStore.CreateKey(ctx, parent))
 				child := model.NewKey(tenant.ID, "child", "K2", &parent.ID, "root", nil)
-				if tt.keyDestroyed {
-					child.LifeCycleState = model.KeyLifeCycleDestroyed
+				child.LifeCycleState = model.KeyLifeCycleActive
+				if tt.keyState != "" {
+					child.LifeCycleState = tt.keyState
 				}
 				require.NoError(t, keyStore.CreateKey(ctx, child))
 
@@ -519,16 +572,17 @@ func TestListStaleKeyVersions(t *testing.T) {
 					}
 				}
 
-				// when
-				result, err := kvStore.ListStaleKeyVersions(ctx, store.ListStaleKeyVersionsQuery{
-					TenantID: tenant.ID,
-					KeyID:    child.ID,
-					Limit:    10,
-				})
+				for _, query := range []store.ListStaleKeyVersionsQuery{
+					{TenantID: tenant.ID, KeyID: child.ID, Limit: 10},
+					{TenantID: tenant.ID, ParentKeyID: parent.ID, Limit: 10},
+				} {
+					// when
+					result, err := kvStore.ListStaleKeyVersions(ctx, query)
 
-				// then
-				require.NoError(t, err)
-				assert.Equal(t, expected, result.KeyVersions)
+					// then
+					require.NoError(t, err)
+					assert.Equal(t, expected, result.KeyVersions, "query: %+v", query)
+				}
 			})
 		}
 	})
@@ -552,6 +606,7 @@ func TestListStaleKeyVersions(t *testing.T) {
 		secondV1 := model.NewKeyVersion(tenant.ID, second.ID, 1, &parent.ID, &oldVersion)
 
 		for _, key := range []model.Key{parent, otherParent, first, second, unrelated, grandchild} {
+			key.LifeCycleState = model.KeyLifeCycleActive
 			require.NoError(t, keyStore.CreateKey(ctx, key))
 		}
 		for _, kv := range []model.KeyVersion{

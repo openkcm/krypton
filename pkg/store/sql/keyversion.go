@@ -192,25 +192,33 @@ func (s *KeyVersionStore) ListStaleKeyVersions(ctx context.Context, q store.List
 		       v.labels, v.created_at, v.updated_at
 		FROM key_versions v
 		JOIN keys k ON k.tenant_id = v.tenant_id AND k.id = v.key_id
+		JOIN keys pk ON pk.tenant_id = v.tenant_id AND pk.id = v.parent_key_id
 		WHERE v.tenant_id = $1
 		  AND ($2 = '' OR v.key_id = NULLIF($2, '')::uuid)
 		  AND ($3 = '' OR v.parent_key_id = NULLIF($3, '')::uuid)
-		  AND k.life_cycle_state <> 'destroyed'
-		  AND v.life_cycle_state <> 'destroyed'
-		  AND v.processing_state = 'usable'
+		  AND pk.life_cycle_state = $5
+		  AND k.life_cycle_state NOT IN ($6, $7)
+		  AND v.life_cycle_state <> $6
+		  AND v.processing_state = $8
 		  AND NOT EXISTS (
 		      SELECT 1 FROM key_versions newer
 		      WHERE newer.tenant_id = v.tenant_id AND newer.key_id = v.key_id
 		        AND newer.version = v.version AND newer.revision > v.revision
-		        AND newer.processing_state = 'usable'
+		        AND newer.processing_state = $8
 		  )
 		  AND EXISTS (
 		      SELECT 1 FROM key_versions p
 		      WHERE p.tenant_id = v.tenant_id AND p.key_id = v.parent_key_id
-		        AND p.processing_state = 'usable' AND p.version > v.parent_key_version
+		        AND p.processing_state = $8 AND p.version > v.parent_key_version
 		  )
 		ORDER BY v.key_id, v.version
-		LIMIT $4`, q.TenantID, q.KeyID, q.ParentKeyID, q.Limit)
+		LIMIT $4`,
+		q.TenantID, q.KeyID, q.ParentKeyID, q.Limit,
+		model.KeyLifeCycleActive,
+		model.KeyLifeCycleDestroyed,
+		model.KeyLifeCyclePreActivation,
+		model.KeyVersionUsable,
+	)
 	if err != nil {
 		return store.ListKeyVersionsResult{}, err
 	}
