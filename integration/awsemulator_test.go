@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -56,19 +58,31 @@ type awsEmulator struct {
 	secretKey  string
 }
 
+var emulatorImage = sync.OnceValues(func() (string, error) {
+	provider, err := testcontainers.NewDockerProvider()
+	if err != nil {
+		return "", err
+	}
+	defer provider.Close()
+
+	return provider.BuildImage(context.Background(), &testcontainers.ContainerRequest{
+		Context:   "testdata/awsemulator",
+		Repo:      "krypton-aws-emulator",
+		Tag:       "test",
+		KeepImage: true,
+	})
+})
+
 func startAWSEmulator(t *testing.T) awsEmulator {
 	t.Helper()
 	ctx := t.Context()
 
+	image, err := emulatorImage()
+	require.NoError(t, err)
+
 	container, err := testcontainers.Run(
 		ctx,
-		"",
-		testcontainers.WithDockerfile(testcontainers.FromDockerfile{
-			Context:   "testdata/awsemulator",
-			Repo:      "krypton-aws-emulator",
-			Tag:       "test",
-			KeepImage: true,
-		}),
+		image,
 		testcontainers.WithCmd("-p", emulatorPort, "-t", "off"),
 		testcontainers.WithExposedPorts(emulatorPort+"/tcp"),
 		testcontainers.WithWaitStrategy(wait.ForLog("emulator server information")),
