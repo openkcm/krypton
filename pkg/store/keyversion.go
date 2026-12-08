@@ -42,7 +42,7 @@ type ListKeyVersionsQuery struct {
 	TenantID        string
 	KeyID           string
 	Version         int
-	LifeCycleState  model.KeyLifeCycleState
+	LifeCycleStates []model.KeyLifeCycleState
 	ProcessingState model.KeyVersionProcessingState
 	// OrderBy applies the sort keys in the given order.
 	OrderBy []KeyVersionOrder

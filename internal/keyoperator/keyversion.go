@@ -73,7 +73,7 @@ func InitKeyVersion(tenantID, keyID string) KeyVersionResolver {
 					TenantID:        key.TenantID,
 					KeyID:           *key.ParentID,
 					ProcessingState: model.KeyVersionUsable,
-					LifeCycleState:  model.KeyLifeCycleActive,
+					LifeCycleStates: []model.KeyLifeCycleState{model.KeyLifeCycleActive},
 					OrderBy: []store.KeyVersionOrder{
 						store.KeyVersionOrderVersionDesc,
 						store.KeyVersionOrderRevisionDesc,

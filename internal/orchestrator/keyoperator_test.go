@@ -1417,3 +1417,492 @@ func TestExecuteKeyOperator(t *testing.T) {
 		assert.Equal(t, []int{1, 2}, called, "third step should not run")
 	})
 }
+
+func TestUpsertDestroyKeyVersions(t *testing.T) {
+	db := newRootDB(t)
+	tenant := createTenant(t, db)
+	kStore := storesql.NewKeyStore(db)
+	kvStore := storesql.NewKeyVersionStore(db)
+	stores := store.Stores{Keys: kStore, KeyVersions: kvStore, Tenants: storesql.NewTenantStore(db)}
+
+	ctx := t.Context()
+	rootName := "test-root"
+	hierarchy := spec.KeyHierarchy{
+		Name: "test-hierarchy",
+		KeySpecs: []spec.KeySpec{
+			{Kind: "K0", Role: spec.KeyRoleRoot, Algorithm: cryptor.KeyAlgorithmAES256},
+			{Kind: "K1", Role: spec.KeyRoleKek, Algorithm: cryptor.KeyAlgorithmAES256},
+			{Kind: "K2", Role: spec.KeyRoleTek, Algorithm: cryptor.KeyAlgorithmAES256},
+		},
+	}
+	cfg := &config.RootConfig{
+		Name:      rootName,
+		Hierarchy: hierarchy,
+	}
+
+	rootMgr := newTestRootManager(t, db)
+	mgr, err := keyprocessor.NewManager(ctx, keyprocessor.ManagerConfig{
+		KeyStore: kStore, KeyVersionStore: kvStore,
+		Bindings: map[model.KeyKind]spec.KeyBinding{
+			"K0": newTestBinding(t),
+			"K1": newTestBinding(t),
+		},
+		Hierarchy:   hierarchy,
+		RootManager: rootMgr,
+	})
+	require.NoError(t, err)
+
+	// helper: build a K0 -> K1 -> K2 chain where K2 is agent-managed and
+	// already in Destroyed lifecycle. A non-destroyed KV is seeded explicitly
+	// for K2 so UpsertDestroyKeyVersions can find and transition it.
+	createRemoteKeyHierarchy := func(t *testing.T) (model.Key, model.KeyVersion) {
+		t.Helper()
+		key0 := createKey(t, kStore, model.Key{
+			TenantID: tenant.ID, Kind: "K0", ManagedBy: rootName,
+			LifeCycleState:     model.KeyLifeCycleActive,
+			KeyProcessingState: model.KeyProcessingState{Status: model.KeyProcessingCompleted},
+		})
+		kv0 := createKeyVersion(t, kvStore, tenant.ID, key0.ID, 100, nil, nil, func(kv *model.KeyVersion) {
+			kv.ProcessingState = model.KeyVersionUsable
+			kv.LifeCycleState = model.KeyLifeCycleActive
+		})
+		key1 := createKey(t, kStore, model.Key{
+			TenantID: tenant.ID, Kind: "K1", ParentID: new(key0.ID), ManagedBy: rootName,
+			LifeCycleState:     model.KeyLifeCycleActive,
+			KeyProcessingState: model.KeyProcessingState{Status: model.KeyProcessingCompleted},
+		})
+		kv1 := createKeyVersion(t, kvStore, tenant.ID, key1.ID, 100, &key0.ID, &kv0.Version, func(kv *model.KeyVersion) {
+			kv.ProcessingState = model.KeyVersionUsable
+			kv.LifeCycleState = model.KeyLifeCycleActive
+		})
+		key2 := createKey(t, kStore, model.Key{
+			TenantID: tenant.ID, Kind: "K2", ParentID: new(key1.ID), ManagedBy: "agent-1",
+			LifeCycleState:     model.KeyLifeCycleDestroyed,
+			KeyProcessingState: model.KeyProcessingState{Status: model.KeyProcessingPending},
+		})
+		kv2 := createKeyVersion(t, kvStore, tenant.ID, key2.ID, 1, &key1.ID, &kv1.Version, func(kv *model.KeyVersion) {
+			kv.ProcessingState = model.KeyVersionUsable
+			kv.LifeCycleState = model.KeyLifeCycleActive
+		})
+		return key2, kv2
+	}
+
+	// helper: load a key into an operator via LoadKey only.
+	// UpsertDestroyKeyVersions queries KVs directly from the store and never
+	// reads p.KeyVersion, so ResolveKeyVersions is not called here — it would
+	// propagate the key's Destroyed lifecycle to any newly created KV, making
+	// it invisible to the non-destroyed-states filter inside the method.
+	loadRemoteOperator := func(t *testing.T, key model.Key, registry *grpcconn.Registry) *orchestrator.KeyOperator {
+		t.Helper()
+		p := orchestrator.NewKeyOperator(orchestrator.KeyOperatorConfig{
+			Manager:    nil,
+			RootConfig: cfg,
+			Registry:   registry,
+			Stores:     stores,
+			KID:        &orchestrator.KeyIdentifier{ID: key.ID, TenantID: key.TenantID},
+		})
+		or := p.LoadKey(ctx)
+		assert.Nil(t, or)
+		return p
+	}
+
+	// ---- nil guard ----
+
+	t.Run("should fail if key is nil", func(t *testing.T) {
+		// given
+		p := orchestrator.NewKeyOperator(orchestrator.KeyOperatorConfig{
+			RootConfig: cfg,
+			Stores:     stores,
+		})
+
+		// when
+		or := p.UpsertDestroyKeyVersions(ctx)
+
+		// then
+		require.NotNil(t, or)
+		assert.Equal(t, string(orbital.TaskStatusFailed), applyResponse(t, or).Status)
+	})
+
+	// ---- no non-destroyed key versions ----
+
+	t.Run("should return nil when no non-destroyed key versions exist", func(t *testing.T) {
+		// given — key with no key versions at all
+		key := createKey(t, kStore, model.Key{
+			TenantID: tenant.ID, Kind: "K0", ManagedBy: rootName,
+			LifeCycleState:     model.KeyLifeCycleDestroyed,
+			KeyProcessingState: model.KeyProcessingState{Status: model.KeyProcessingPending},
+		})
+		p := orchestrator.NewKeyOperator(orchestrator.KeyOperatorConfig{
+			RootConfig: cfg,
+			Stores:     stores,
+		})
+		p.Key = &key
+
+		// when
+		or := p.UpsertDestroyKeyVersions(ctx)
+
+		// then
+		assert.Nil(t, or)
+	})
+
+	// ---- DB error on ListKeyVersions ----
+
+	t.Run("should retry when listing key versions fails", func(t *testing.T) {
+		// given
+		brokenDB := newRootDB(t)
+		brokenTenant := createTenant(t, brokenDB)
+		brokenKStore := storesql.NewKeyStore(brokenDB)
+		brokenKVStore := storesql.NewKeyVersionStore(brokenDB)
+		key := createKey(t, brokenKStore, model.Key{
+			TenantID: brokenTenant.ID, Kind: "K0", ManagedBy: rootName,
+			LifeCycleState:     model.KeyLifeCycleDestroyed,
+			KeyProcessingState: model.KeyProcessingState{Status: model.KeyProcessingPending},
+		})
+		dropKeyVersionsTable(t, brokenDB)
+		p := orchestrator.NewKeyOperator(orchestrator.KeyOperatorConfig{
+			RootConfig: cfg,
+			Stores:     store.Stores{Keys: brokenKStore, KeyVersions: brokenKVStore},
+		})
+		p.Key = &key
+
+		// when
+		or := p.UpsertDestroyKeyVersions(ctx)
+
+		// then
+		require.NotNil(t, or)
+		resp := applyResponse(t, or)
+		assert.Equal(t, string(orbital.TaskStatusProcessing), resp.Status)
+		assert.Positive(t, resp.ReconcileAfterSec)
+	})
+
+	// ---- isKeyLocal guard ----
+
+	t.Run("should fail key when root config is nil", func(t *testing.T) {
+		// given — nil RootConfig triggers MarkKeyFailed inside isKeyLocal
+		key := createKey(t, kStore, model.Key{
+			TenantID: tenant.ID, Kind: "K1", ManagedBy: rootName,
+			LifeCycleState:     model.KeyLifeCycleDestroyed,
+			KeyProcessingState: model.KeyProcessingState{Status: model.KeyProcessingPending},
+		})
+		createKeyVersion(t, kvStore, tenant.ID, key.ID, 1, nil, nil, func(kv *model.KeyVersion) {
+			kv.ProcessingState = model.KeyVersionUsable
+			kv.LifeCycleState = model.KeyLifeCycleActive
+		})
+		p := orchestrator.NewKeyOperator(orchestrator.KeyOperatorConfig{
+			RootConfig: nil,
+			Stores:     stores,
+		})
+		p.Key = &key
+
+		// when
+		or := p.UpsertDestroyKeyVersions(ctx)
+
+		// then
+		require.NotNil(t, or)
+		assert.Equal(t, string(orbital.TaskStatusFailed), applyResponse(t, or).Status)
+		assertKeyState(t, kStore, key, model.KeyProcessingFailed, model.KeyLifeCycleDestroyed)
+	})
+
+	// ---- remote key: registry nil ----
+
+	t.Run("should fail key when registry is nil", func(t *testing.T) {
+		// given
+		key, _ := createRemoteKeyHierarchy(t)
+		p := loadRemoteOperator(t, key, emptyRegistry(t))
+		p2 := orchestrator.NewKeyOperator(orchestrator.KeyOperatorConfig{
+			Manager:    nil,
+			RootConfig: cfg,
+			Registry:   nil,
+			Stores:     stores,
+		})
+		p2.Key = p.Key
+
+		// when
+		or := p2.UpsertDestroyKeyVersions(ctx)
+
+		// then
+		require.NotNil(t, or)
+		assert.Equal(t, string(orbital.TaskStatusFailed), applyResponse(t, or).Status)
+		assertKeyState(t, kStore, key, model.KeyProcessingFailed, model.KeyLifeCycleDestroyed)
+	})
+
+	// ---- remote key: agent not in registry ----
+
+	t.Run("should fail key when agent is not in registry", func(t *testing.T) {
+		// given
+		key, _ := createRemoteKeyHierarchy(t)
+		p := loadRemoteOperator(t, key, emptyRegistry(t))
+
+		// when
+		or := p.UpsertDestroyKeyVersions(ctx)
+
+		// then
+		require.NotNil(t, or)
+		assert.Equal(t, string(orbital.TaskStatusFailed), applyResponse(t, or).Status)
+		assertKeyState(t, kStore, key, model.KeyProcessingFailed, model.KeyLifeCycleDestroyed)
+	})
+
+	// ---- remote key: retryable gRPC error ----
+
+	t.Run("should retry when grpc returns a retryable error", func(t *testing.T) {
+		// given
+		key, _ := createRemoteKeyHierarchy(t)
+		agentSrv := startAgentServer(t, nil)
+		dropTenantTable(t, agentSrv.db) // generic DB error -> ERROR_CODE_RETRY
+		p := loadRemoteOperator(t, key, newRegistry(t, "agent-1", agentSrv))
+
+		// when
+		or := p.UpsertDestroyKeyVersions(ctx)
+
+		// then
+		require.NotNil(t, or)
+		resp := applyResponse(t, or)
+		assert.Equal(t, string(orbital.TaskStatusProcessing), resp.Status)
+		assert.Positive(t, resp.ReconcileAfterSec)
+		assertKeyState(t, kStore, key, model.KeyProcessingPending, model.KeyLifeCycleDestroyed)
+	})
+
+	// ---- remote key: non-retryable gRPC error ----
+
+	t.Run("should fail key when grpc returns a non-retryable error", func(t *testing.T) {
+		// given — no tenant seeded on agent -> ErrTenantNotFound -> ERROR_CODE_ABORT
+		key, kv := createRemoteKeyHierarchy(t)
+		agentSrv := startAgentServer(t, nil)
+		p := loadRemoteOperator(t, key, newRegistry(t, "agent-1", agentSrv))
+
+		// when
+		or := p.UpsertDestroyKeyVersions(ctx)
+
+		// then
+		require.NotNil(t, or)
+		assert.Equal(t, string(orbital.TaskStatusFailed), applyResponse(t, or).Status)
+		assertKeyState(t, kStore, key, model.KeyProcessingFailed, model.KeyLifeCycleDestroyed)
+
+		// the KV is locally marked as destroy-failed (lifecycle=destroyed,
+		// processing=destroy-failed) before MarkKeyFailed is called
+		res, err := kvStore.GetKeyVersion(ctx, store.GetKeyVersionQuery{
+			TenantID: kv.TenantID, KeyID: kv.KeyID, Version: kv.Version, Revision: kv.Revision,
+		})
+		require.NoError(t, err)
+		assert.Equal(t, model.KeyVersionDestroyFailed, res.KeyVersion.ProcessingState)
+		assert.Equal(t, model.KeyLifeCycleDestroyed, res.KeyVersion.LifeCycleState)
+	})
+
+	// ---- local key: vault delete failure ----
+
+	t.Run("should fail key when manager is nil for local non-root key", func(t *testing.T) {
+		// given — nil manager on a locally-managed, non-root key causes
+		// deleteLocalKeyVersionVault to call MarkKeyFailed, which returns OrbitalFail.
+		key := createKey(t, kStore, model.Key{
+			TenantID: tenant.ID, Kind: "K1", ManagedBy: rootName,
+			LifeCycleState:     model.KeyLifeCycleDestroyed,
+			KeyProcessingState: model.KeyProcessingState{Status: model.KeyProcessingPending},
+		})
+		createKeyVersion(t, kvStore, tenant.ID, key.ID, 1, nil, nil, func(kv *model.KeyVersion) {
+			kv.ProcessingState = model.KeyVersionUsable
+			kv.LifeCycleState = model.KeyLifeCycleActive
+		})
+		p := orchestrator.NewKeyOperator(orchestrator.KeyOperatorConfig{
+			Manager:    nil,
+			RootConfig: cfg,
+			Stores:     stores,
+		})
+		p.Key = &key
+
+		// when
+		or := p.UpsertDestroyKeyVersions(ctx)
+
+		// then
+		require.NotNil(t, or)
+		resp := applyResponse(t, or)
+		assert.Equal(t, string(orbital.TaskStatusFailed), resp.Status)
+		assertKeyState(t, kStore, key, model.KeyProcessingFailed, model.KeyLifeCycleDestroyed)
+	})
+
+	t.Run("should retry when vault delete fails for local key", func(t *testing.T) {
+		// given — manager with no K1 binding: DeleteVaultSecret("K1") returns
+		// ErrProcessorNotFound, which causes OrbitalContinue.
+		mgrNoK1, err := keyprocessor.NewManager(ctx, keyprocessor.ManagerConfig{
+			KeyStore: kStore, KeyVersionStore: kvStore,
+			Bindings:  map[model.KeyKind]spec.KeyBinding{},
+			Hierarchy: hierarchy,
+		})
+		require.NoError(t, err)
+
+		key := createKey(t, kStore, model.Key{
+			TenantID: tenant.ID, Kind: "K1", ManagedBy: rootName,
+			LifeCycleState:     model.KeyLifeCycleDestroyed,
+			KeyProcessingState: model.KeyProcessingState{Status: model.KeyProcessingPending},
+		})
+		createKeyVersion(t, kvStore, tenant.ID, key.ID, 1, nil, nil, func(kv *model.KeyVersion) {
+			kv.ProcessingState = model.KeyVersionUsable
+			kv.LifeCycleState = model.KeyLifeCycleActive
+		})
+		p := orchestrator.NewKeyOperator(orchestrator.KeyOperatorConfig{
+			Manager:    mgrNoK1,
+			RootConfig: cfg,
+			Stores:     stores,
+		})
+		p.Key = &key
+
+		// when
+		or := p.UpsertDestroyKeyVersions(ctx)
+
+		// then
+		require.NotNil(t, or)
+		resp := applyResponse(t, or)
+		assert.Equal(t, string(orbital.TaskStatusProcessing), resp.Status)
+		assert.Positive(t, resp.ReconcileAfterSec)
+		assertKeyState(t, kStore, key, model.KeyProcessingPending, model.KeyLifeCycleDestroyed)
+	})
+
+	// ---- isRootKey failure ----
+
+	t.Run("should fail key when key kind is not in hierarchy", func(t *testing.T) {
+		// given — key kind "K-unknown" is not registered in the hierarchy;
+		// isRootKey calls FindKeySpec which returns !ok → MarkKeyFailed.
+		key := createKey(t, kStore, model.Key{
+			TenantID: tenant.ID, Kind: "K-unknown", ManagedBy: rootName,
+			LifeCycleState:     model.KeyLifeCycleDestroyed,
+			KeyProcessingState: model.KeyProcessingState{Status: model.KeyProcessingPending},
+		})
+		createKeyVersion(t, kvStore, tenant.ID, key.ID, 1, nil, nil, func(kv *model.KeyVersion) {
+			kv.ProcessingState = model.KeyVersionUsable
+			kv.LifeCycleState = model.KeyLifeCycleActive
+		})
+		p := orchestrator.NewKeyOperator(orchestrator.KeyOperatorConfig{
+			RootConfig: cfg,
+			Stores:     stores,
+		})
+		p.Key = &key
+
+		// when
+		or := p.UpsertDestroyKeyVersions(ctx)
+
+		// then
+		require.NotNil(t, or)
+		assert.Equal(t, string(orbital.TaskStatusFailed), applyResponse(t, or).Status)
+		assertKeyState(t, kStore, key, model.KeyProcessingFailed, model.KeyLifeCycleDestroyed)
+	})
+
+	// ---- local key: happy path ----
+
+	t.Run("should destroy local root key versions without a manager", func(t *testing.T) {
+		// given — K0 is a root key (isRootKey=true) so deleteKeyVersionVault
+		// is a no-op; no manager is required.
+		key := createKey(t, kStore, model.Key{
+			TenantID: tenant.ID, Kind: "K0", ManagedBy: rootName,
+			LifeCycleState:     model.KeyLifeCycleDestroyed,
+			KeyProcessingState: model.KeyProcessingState{Status: model.KeyProcessingPending},
+		})
+		kv := createKeyVersion(t, kvStore, tenant.ID, key.ID, 1, nil, nil, func(kv *model.KeyVersion) {
+			kv.ProcessingState = model.KeyVersionUsable
+			kv.LifeCycleState = model.KeyLifeCycleActive
+		})
+		p := orchestrator.NewKeyOperator(orchestrator.KeyOperatorConfig{
+			Manager:    nil,
+			RootConfig: cfg,
+			Stores:     stores,
+		})
+		p.Key = &key
+
+		// when
+		or := p.UpsertDestroyKeyVersions(ctx)
+
+		// then
+		assert.Nil(t, or)
+		res, err := kvStore.GetKeyVersion(ctx, store.GetKeyVersionQuery{
+			TenantID: kv.TenantID, KeyID: kv.KeyID, Version: kv.Version, Revision: kv.Revision,
+		})
+		require.NoError(t, err)
+		assert.Equal(t, model.KeyVersionDestroyed, res.KeyVersion.ProcessingState)
+		assert.Equal(t, model.KeyLifeCycleDestroyed, res.KeyVersion.LifeCycleState)
+	})
+
+	t.Run("should destroy all local key versions", func(t *testing.T) {
+		// given — two K1 KVs in different lifecycle states
+		key := createKey(t, kStore, model.Key{
+			TenantID: tenant.ID, Kind: "K1", ManagedBy: rootName,
+			LifeCycleState:     model.KeyLifeCycleDestroyed,
+			KeyProcessingState: model.KeyProcessingState{Status: model.KeyProcessingPending},
+		})
+		kv1 := createKeyVersion(t, kvStore, tenant.ID, key.ID, 1, nil, nil, func(kv *model.KeyVersion) {
+			kv.ProcessingState = model.KeyVersionUsable
+			kv.LifeCycleState = model.KeyLifeCycleActive
+		})
+		kv2 := createKeyVersion(t, kvStore, tenant.ID, key.ID, 2, nil, nil, func(kv *model.KeyVersion) {
+			kv.ProcessingState = model.KeyVersionReWrapping
+			kv.LifeCycleState = model.KeyLifeCycleSuspended
+		})
+		p := orchestrator.NewKeyOperator(orchestrator.KeyOperatorConfig{
+			Manager:    mgr,
+			RootConfig: cfg,
+			Stores:     stores,
+		})
+		p.Key = &key
+
+		// when
+		or := p.UpsertDestroyKeyVersions(ctx)
+
+		// then
+		assert.Nil(t, or)
+		for _, kv := range []model.KeyVersion{kv1, kv2} {
+			res, err := kvStore.GetKeyVersion(ctx, store.GetKeyVersionQuery{
+				TenantID: kv.TenantID, KeyID: kv.KeyID, Version: kv.Version, Revision: kv.Revision,
+			})
+			require.NoError(t, err)
+			assert.Equal(t, model.KeyLifeCycleDestroyed, res.KeyVersion.LifeCycleState)
+			assert.Equal(t, model.KeyVersionDestroyed, res.KeyVersion.ProcessingState)
+		}
+	})
+
+	// ---- remote key: happy path ----
+
+	t.Run("should destroy all remote key versions", func(t *testing.T) {
+		// given
+		key, kv := createRemoteKeyHierarchy(t)
+		agentSrv := startAgentServer(t, nil)
+		seedAgentTenant(t, agentSrv.db, tenant.ID)
+		p := loadRemoteOperator(t, key, newRegistry(t, "agent-1", agentSrv))
+
+		// Pre-seed K2 key on agent in destroyed lifecycle state so that
+		// ensureKeyState(destroyed, destroyed) passes for the gRPC call.
+		agentKey := *p.Key
+		agentKey.KeyProcessingState = model.KeyProcessingState{Status: model.KeyProcessingCompleted}
+		require.NoError(t, agentSrv.keyStore.CreateKey(ctx, agentKey))
+
+		// Pre-seed K2 KV on agent in {usable, destroyed}: the existing
+		// lifecycle state being "destroyed" skips the agent vault delete
+		// (which needs a non-nil manager), while "usable" processing state
+		// allows the state machine to transition to "destroyed".
+		createKeyVersion(t, agentSrv.kvStore, kv.TenantID, kv.KeyID, kv.Version,
+			kv.ParentKeyID, kv.ParentKeyVersion, func(agentKV *model.KeyVersion) {
+				agentKV.ProcessingState = model.KeyVersionUsable
+				agentKV.LifeCycleState = model.KeyLifeCycleDestroyed
+			})
+
+		// when
+		or := p.UpsertDestroyKeyVersions(ctx)
+
+		// then
+		assert.Nil(t, or)
+
+		// verify agent KV is now destroyed
+		agentKVs, err := agentSrv.kvStore.ListKeyVersions(ctx, store.ListKeyVersionsQuery{
+			TenantID: key.TenantID, KeyID: key.ID,
+		})
+		require.NoError(t, err)
+		require.Len(t, agentKVs.KeyVersions, 1)
+		assert.Equal(t, model.KeyVersionDestroyed, agentKVs.KeyVersions[0].ProcessingState)
+		assert.Equal(t, model.KeyLifeCycleDestroyed, agentKVs.KeyVersions[0].LifeCycleState)
+
+		// verify root DB KV is also marked destroyed
+		rootKVs, err := kvStore.ListKeyVersions(ctx, store.ListKeyVersionsQuery{
+			TenantID: key.TenantID, KeyID: key.ID,
+		})
+		require.NoError(t, err)
+		require.Len(t, rootKVs.KeyVersions, 1)
+		assert.Equal(t, model.KeyVersionDestroyed, rootKVs.KeyVersions[0].ProcessingState)
+		assert.Equal(t, model.KeyLifeCycleDestroyed, rootKVs.KeyVersions[0].LifeCycleState)
+	})
+}

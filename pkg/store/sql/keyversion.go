@@ -118,8 +118,8 @@ func (s *KeyVersionStore) ListKeyVersions(ctx context.Context, query store.ListK
 	if query.ProcessingState != "" {
 		fmt.Fprintf(&q, "AND processing_state = %s ", nextParam(query.ProcessingState))
 	}
-	if query.LifeCycleState != "" {
-		fmt.Fprintf(&q, "AND life_cycle_state = %s ", nextParam(query.LifeCycleState))
+	if len(query.LifeCycleStates) > 0 {
+		fmt.Fprintf(&q, "AND life_cycle_state = ANY(%s) ", nextParam(query.LifeCycleStates))
 	}
 
 	if len(query.OrderBy) > 0 {
