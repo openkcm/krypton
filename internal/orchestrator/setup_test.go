@@ -72,30 +72,20 @@ func newPublicationEnv(t *testing.T) (*taskTestEnv, parentChain) {
 }
 
 // newTestKeyOperator assigns the input key without invoking any operator steps.
-func newTestKeyOperator(env *taskTestEnv, key model.Key, state *orbital.WorkingState) *orchestrator.KeyOperator {
+func newTestKeyOperator(env *taskTestEnv, key model.Key) *orchestrator.KeyOperator {
 	p := orchestrator.NewKeyOperator(orchestrator.KeyOperatorConfig{
-		Manager: env.mgr, RootConfig: env.rootCfg, WorkingState: state,
+		Manager: env.mgr, RootConfig: env.rootCfg,
 		Stores: store.Stores{Keys: env.rootKs, KeyVersions: env.rootKvs},
 	})
 	p.Key = &key
 	return p
 }
 
-func targetWorkingState(kv model.KeyVersion) *orbital.WorkingState {
-	state := &orbital.WorkingState{}
-	state.Set("target_version", kv.Version)
-	state.Set("target_revision", kv.Revision)
-	return state
-}
-
-func assertTargetVersion(t *testing.T, state *orbital.WorkingState, kv model.KeyVersion) {
+func assertTargetVersion(t *testing.T, p *orchestrator.KeyOperator, kv model.KeyVersion) {
 	t.Helper()
-	version, ok := state.Value("target_version")
-	require.True(t, ok)
-	assert.Equal(t, kv.Version, version)
-	revision, ok := state.Value("target_revision")
-	require.True(t, ok)
-	assert.Equal(t, kv.Revision, revision)
+	require.NotNil(t, p.KeyVersion)
+	assert.Equal(t, kv.Version, p.KeyVersion.Version)
+	assert.Equal(t, kv.Revision, p.KeyVersion.Revision)
 }
 
 func createActivatingVersion(t *testing.T, versions store.KeyVersion, key model.Key) model.KeyVersion {

@@ -21,7 +21,6 @@ var (
 	NewTaskDispatch         = buildTaskDispatch
 	JobHandlerNotFoundError = jobHandlerNotFoundError
 	CurrentKeyVersion       = currentKeyVersion
-	PositiveStateInt        = positiveStateInt
 )
 
 // OperatorStepFunc is an exported alias for operatorStepFunc.

@@ -2,9 +2,7 @@ package orchestrator_test
 
 import (
 	"context"
-	"encoding/json/v2"
 	"errors"
-	"math"
 	"strconv"
 	"testing"
 	"uuid"
@@ -193,15 +191,13 @@ func TestCreateVersion(t *testing.T) {
 			LifeCycleState:     model.KeyLifeCycleActive,
 			KeyProcessingState: model.KeyProcessingState{Status: model.KeyProcessingPending},
 		})
-		state := &orbital.WorkingState{}
 		p := orchestrator.NewKeyOperator(
 			orchestrator.KeyOperatorConfig{
-				Manager:      nil,
-				RootConfig:   cfg,
-				Registry:     nil,
-				Stores:       stores,
-				KID:          &orchestrator.KeyIdentifier{ID: key.ID, TenantID: tenant.ID},
-				WorkingState: state,
+				Manager:    nil,
+				RootConfig: cfg,
+				Registry:   nil,
+				Stores:     stores,
+				KID:        &orchestrator.KeyIdentifier{ID: key.ID, TenantID: tenant.ID},
 			})
 		p.Key = &key
 		ctx := t.Context()
@@ -218,7 +214,7 @@ func TestCreateVersion(t *testing.T) {
 		require.Len(t, versions.KeyVersions, 1)
 		assert.Equal(t, model.KeyVersionActivating, versions.KeyVersions[0].ProcessingState)
 		assert.Equal(t, 1, versions.KeyVersions[0].Version)
-		assertTargetVersion(t, state, versions.KeyVersions[0])
+		assertTargetVersion(t, p, versions.KeyVersions[0])
 	})
 
 	t.Run("should reuse existing usable version", func(t *testing.T) {
@@ -232,15 +228,13 @@ func TestCreateVersion(t *testing.T) {
 			kv.ProcessingState = model.KeyVersionUsable
 			kv.LifeCycleState = model.KeyLifeCycleSuspended
 		})
-		state := &orbital.WorkingState{}
 		p := orchestrator.NewKeyOperator(
 			orchestrator.KeyOperatorConfig{
-				Manager:      nil,
-				RootConfig:   cfg,
-				Registry:     nil,
-				Stores:       stores,
-				KID:          &orchestrator.KeyIdentifier{ID: key.ID, TenantID: tenant.ID},
-				WorkingState: state,
+				Manager:    nil,
+				RootConfig: cfg,
+				Registry:   nil,
+				Stores:     stores,
+				KID:        &orchestrator.KeyIdentifier{ID: key.ID, TenantID: tenant.ID},
 			})
 
 		p.Key = &key
@@ -258,7 +252,7 @@ func TestCreateVersion(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, model.KeyVersionUsable, result.KeyVersion.ProcessingState)
 		assert.Equal(t, model.KeyLifeCycleSuspended, result.KeyVersion.LifeCycleState)
-		assertTargetVersion(t, state, result.KeyVersion)
+		assertTargetVersion(t, p, result.KeyVersion)
 		versions, err := kvStore.ListKeyVersions(ctx, store.ListKeyVersionsQuery{
 			TenantID: tenant.ID, KeyID: key.ID,
 		})
@@ -313,7 +307,7 @@ func TestCreateVersion(t *testing.T) {
 				kv.Revision = 2
 				kv.ProcessingState = model.KeyVersionResealing
 			})
-			p := newTestKeyOperator(env, key, &orbital.WorkingState{})
+			p := newTestKeyOperator(env, key)
 
 			// when
 			or := p.CreateVersion(t.Context())
@@ -333,8 +327,7 @@ func TestCreateVersion(t *testing.T) {
 	t.Run("should create version using the current parent", func(t *testing.T) {
 		env, pc := newPublicationEnv(t)
 		key := createKeyWithState(t, env.rootKs, env.tenant.ID, pc.key1.ID, rootName, model.KeyLifeCycleActive)
-		state := &orbital.WorkingState{}
-		p := newTestKeyOperator(env, key, state)
+		p := newTestKeyOperator(env, key)
 
 		// when
 		or := p.CreateVersion(t.Context())
@@ -345,7 +338,7 @@ func TestCreateVersion(t *testing.T) {
 		assert.Equal(t, model.KeyVersionActivating, kv.ProcessingState)
 		assert.Equal(t, &pc.key1.ID, kv.ParentKeyID)
 		assert.Equal(t, &pc.kv1.Version, kv.ParentKeyVersion)
-		assertTargetVersion(t, state, kv)
+		assertTargetVersion(t, p, kv)
 		assertVersionCount(t, env.rootKvs, key, 1)
 	})
 
@@ -353,15 +346,14 @@ func TestCreateVersion(t *testing.T) {
 		env, pc := newPublicationEnv(t)
 		key := createKeyWithState(t, env.rootKs, env.tenant.ID, pc.key1.ID, rootName, model.KeyLifeCycleActive)
 		kv := createActivatingVersion(t, env.rootKvs, key)
-		state := &orbital.WorkingState{}
-		p := newTestKeyOperator(env, key, state)
+		p := newTestKeyOperator(env, key)
 
 		// when
 		or := p.CreateVersion(t.Context())
 
 		// then
 		require.Nil(t, or)
-		assertTargetVersion(t, state, kv)
+		assertTargetVersion(t, p, kv)
 		assert.Equal(t, kv, getKeyVersion(t, env.rootKvs, key, kv.Version, kv.Revision))
 		assertVersionCount(t, env.rootKvs, key, 1)
 	})
@@ -374,8 +366,7 @@ func TestCreateVersion(t *testing.T) {
 			FromStatus: []model.KeyProcessingStatus{model.KeyProcessingCompleted}, ToStatus: model.KeyProcessingRotating,
 		}))
 		key := createKeyWithState(t, env.rootKs, env.tenant.ID, pc.key1.ID, rootName, model.KeyLifeCycleActive)
-		state := &orbital.WorkingState{}
-		p := newTestKeyOperator(env, key, state)
+		p := newTestKeyOperator(env, key)
 
 		// when
 		or := p.CreateVersion(t.Context())
@@ -384,14 +375,13 @@ func TestCreateVersion(t *testing.T) {
 		require.NotNil(t, or)
 		assertTaskRetry(t, applyResponse(t, or))
 		require.NoError(t, or.CheckRollback())
-		_, ok := state.Value("target_version")
-		assert.False(t, ok)
+		assert.Nil(t, p.KeyVersion)
 		assertVersionCount(t, env.rootKvs, key, 0)
 	})
 
 	t.Run("should retry on database error", func(t *testing.T) {
 		env, pc := newPublicationEnv(t)
-		p := newTestKeyOperator(env, pc.key1, &orbital.WorkingState{})
+		p := newTestKeyOperator(env, pc.key1)
 		dropKeyVersionsTable(t, env.rootDB)
 
 		// when
@@ -424,8 +414,7 @@ func TestBumpVersion(t *testing.T) {
 					kv.ProcessingState = tt.existing
 				})
 			}
-			state := &orbital.WorkingState{}
-			p := newTestKeyOperator(env, key, state)
+			p := newTestKeyOperator(env, key)
 
 			// when
 			or := p.BumpVersion(t.Context())
@@ -435,7 +424,7 @@ func TestBumpVersion(t *testing.T) {
 			kv := getKeyVersion(t, env.rootKvs, key, tt.wantVersion, 1)
 			assert.Equal(t, model.KeyVersionActivating, kv.ProcessingState)
 			assert.Equal(t, &pc.kv1.Version, kv.ParentKeyVersion)
-			assertTargetVersion(t, state, kv)
+			assertTargetVersion(t, p, kv)
 			assertVersionCount(t, env.rootKvs, key, tt.wantCount)
 		})
 	}
@@ -443,7 +432,7 @@ func TestBumpVersion(t *testing.T) {
 	t.Run("should reject root material rotation", func(t *testing.T) {
 		env, pc := newPublicationEnv(t)
 		pc.key0.LifeCycleState = model.KeyLifeCycleActive
-		p := newTestKeyOperator(env, pc.key0, &orbital.WorkingState{})
+		p := newTestKeyOperator(env, pc.key0)
 
 		or := p.BumpVersion(t.Context())
 
@@ -464,7 +453,7 @@ func TestBumpVersion(t *testing.T) {
 
 	t.Run("should retry on database error", func(t *testing.T) {
 		env, pc := newPublicationEnv(t)
-		p := newTestKeyOperator(env, pc.key1, &orbital.WorkingState{})
+		p := newTestKeyOperator(env, pc.key1)
 		dropKeyVersionsTable(t, env.rootDB)
 
 		or := p.BumpVersion(t.Context())
@@ -1613,190 +1602,6 @@ func TestExecuteKeyOperator(t *testing.T) {
 	})
 }
 
-func TestPositiveStateInt(t *testing.T) {
-	limit := math.Ldexp(1, strconv.IntSize-1)
-	largestFloatInt := math.Trunc(math.Nextafter(limit, 0))
-	for _, tc := range []struct {
-		name  string
-		value any
-		want  int // Zero indicates an invalid value.
-	}{
-		{name: "integer", value: 1, want: 1},
-		{name: "maximum integer", value: math.MaxInt, want: math.MaxInt},
-		{name: "JSON number", value: float64(2), want: 2},
-		{name: "largest valid float", value: largestFloatInt, want: int(largestFloatInt)},
-		{name: "integer zero", value: 0},
-		{name: "negative integer", value: -1},
-		{name: "float zero", value: float64(0)},
-		{name: "negative float", value: float64(-1)},
-		{name: "fraction", value: 1.5},
-		{name: "overflow boundary", value: limit},
-		{name: "overflow", value: 1e30},
-		{name: "NaN", value: math.NaN()},
-		{name: "positive infinity", value: math.Inf(1)},
-		{name: "negative infinity", value: math.Inf(-1)},
-		{name: "string", value: "1"},
-		{name: "boolean", value: true},
-		{name: "nil", value: nil},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			got, err := orchestrator.PositiveStateInt(tc.value)
-			if tc.want == 0 {
-				require.ErrorIs(t, err, orchestrator.ErrInternal)
-			} else {
-				require.NoError(t, err)
-			}
-			assert.Equal(t, tc.want, got)
-		})
-	}
-}
-
-func TestLoadTargetKeyVersion(t *testing.T) {
-	t.Run("should fail if key is nil", func(t *testing.T) {
-		p := orchestrator.NewKeyOperator(orchestrator.KeyOperatorConfig{})
-
-		or := p.LoadTargetKeyVersion(t.Context())
-
-		require.NotNil(t, or)
-		assertTaskFailed(t, applyResponse(t, or))
-	})
-
-	t.Run("should fail if working state is nil", func(t *testing.T) {
-		env := newTaskTestEnv(t)
-		key := createKey(t, env.rootKs, model.Key{TenantID: env.tenant.ID, Kind: "K0"})
-		p := newTestKeyOperator(env, key, nil)
-
-		or := p.LoadTargetKeyVersion(t.Context())
-
-		require.NotNil(t, or)
-		assertTaskFailed(t, applyResponse(t, or))
-	})
-
-	t.Run("should retry on database error", func(t *testing.T) {
-		env, pc := newPublicationEnv(t)
-		p := newTestKeyOperator(env, pc.key1, targetWorkingState(pc.kv1))
-		dropKeyVersionsTable(t, env.rootDB)
-
-		or := p.LoadTargetKeyVersion(t.Context())
-
-		require.NotNil(t, or)
-		assertTaskRetry(t, applyResponse(t, or))
-		require.Error(t, or.CheckRollback())
-	})
-	for _, processing := range []model.KeyVersionProcessingState{model.KeyVersionActivating, model.KeyVersionUsable} {
-		t.Run("should load exact "+string(processing)+" revision", func(t *testing.T) {
-			env := newTaskTestEnv(t)
-			key := createKey(t, env.rootKs, model.Key{TenantID: env.tenant.ID, Kind: "K0"})
-			createKeyVersion(t, env.rootKvs, key.TenantID, key.ID, 2, nil, nil)
-			kv := createKeyVersion(t, env.rootKvs, key.TenantID, key.ID, 1, nil, nil, func(kv *model.KeyVersion) {
-				kv.Revision = 2
-				kv.ProcessingState = processing
-			})
-			p := newTestKeyOperator(env, key, targetWorkingState(kv))
-
-			or := p.LoadTargetKeyVersion(t.Context())
-
-			require.Nil(t, or)
-			require.NotNil(t, p.KeyVersion)
-			assert.Equal(t, kv, *p.KeyVersion)
-		})
-	}
-
-	t.Run("should load target from JSON working state", func(t *testing.T) {
-		env := newTaskTestEnv(t)
-		key := createKey(t, env.rootKs, model.Key{TenantID: env.tenant.ID, Kind: "K0"})
-		kv := createKeyVersion(t, env.rootKvs, key.TenantID, key.ID, 1, nil, nil, func(kv *model.KeyVersion) {
-			kv.Revision = 2
-			kv.ProcessingState = model.KeyVersionActivating
-		})
-		var values map[string]any
-		require.NoError(t, json.Unmarshal([]byte(`{"target_version":1,"target_revision":2}`), &values))
-		state := &orbital.WorkingState{}
-		for key, value := range values {
-			state.Set(key, value)
-		}
-		p := newTestKeyOperator(env, key, state)
-
-		require.Nil(t, p.LoadTargetKeyVersion(t.Context()))
-		require.NotNil(t, p.KeyVersion)
-		assert.Equal(t, kv, *p.KeyVersion)
-	})
-
-	for _, exists := range []bool{false, true} {
-		name := "should reject missing revision"
-		if exists {
-			name = "should reject resealing revision"
-		}
-		t.Run(name, func(t *testing.T) {
-			env, pc := newPublicationEnv(t)
-			child := createKeyWithState(t, env.rootKs, env.tenant.ID, pc.key1.ID, rootName, model.KeyLifeCycleActive)
-			kv := model.NewKeyVersion(child.TenantID, child.ID, 1, &pc.key1.ID, &pc.kv1.Version)
-			kv.Revision = 2
-			kv.ProcessingState = model.KeyVersionResealing
-			if exists {
-				_, err := env.rootKvs.CreateKeyVersion(t.Context(), store.CreateKeyVersionQuery{KeyVersion: kv})
-				require.NoError(t, err)
-			}
-			p := newTestKeyOperator(env, child, targetWorkingState(kv))
-
-			or := p.LoadTargetKeyVersion(t.Context())
-
-			require.NotNil(t, or)
-			assertTaskFailed(t, applyResponse(t, or))
-			assert.Nil(t, p.KeyVersion)
-			assertKeyState(t, env.rootKs, child, model.KeyProcessingFailed, model.KeyLifeCycleActive)
-
-			result, err := env.rootKvs.GetKeyVersion(t.Context(), store.GetKeyVersionQuery{
-				TenantID: child.TenantID, KeyID: child.ID, Version: 1, Revision: 2,
-			})
-			if exists {
-				require.NoError(t, err)
-				assert.Equal(t, model.KeyVersionResealing, result.KeyVersion.ProcessingState)
-			} else {
-				require.ErrorIs(t, err, store.ErrKeyVersionNotFound)
-			}
-		})
-	}
-
-	for _, checkpoint := range []string{
-		`{}`,
-		`{"target_version":1}`,
-		`{"target_revision":1}`,
-		`{"target_version":null,"target_revision":1}`,
-		`{"target_version":1,"target_revision":null}`,
-		`{"target_version":0,"target_revision":1}`,
-		`{"target_version":1,"target_revision":-1}`,
-		`{"target_version":1.5,"target_revision":1}`,
-		`{"target_version":1,"target_revision":1.5}`,
-		`{"target_version":1e30,"target_revision":1}`,
-		`{"target_version":1,"target_revision":1e30}`,
-		`{"target_version":"1","target_revision":1}`,
-	} {
-		t.Run("should reject invalid identity "+checkpoint, func(t *testing.T) {
-			env, pc := newPublicationEnv(t)
-			child := createKeyWithState(t, env.rootKs, env.tenant.ID, pc.key1.ID, rootName, model.KeyLifeCycleActive)
-			var values map[string]any
-			require.NoError(t, json.Unmarshal([]byte(checkpoint), &values))
-			state := &orbital.WorkingState{}
-			for key, value := range values {
-				state.Set(key, value)
-			}
-			p := newTestKeyOperator(env, child, state)
-
-			or := p.LoadTargetKeyVersion(t.Context())
-
-			require.NotNil(t, or)
-			assertTaskFailed(t, applyResponse(t, or))
-			assert.Nil(t, p.KeyVersion)
-			versions, err := env.rootKvs.ListKeyVersions(t.Context(), store.ListKeyVersionsQuery{
-				TenantID: child.TenantID, KeyID: child.ID,
-			})
-			require.NoError(t, err)
-			assert.Empty(t, versions.KeyVersions)
-		})
-	}
-}
-
 func TestMarkKeyVersionUsable(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
@@ -1824,7 +1629,7 @@ func TestMarkKeyVersionUsable(t *testing.T) {
 			TenantID: env.tenant.ID, Kind: "K0", LifeCycleState: model.KeyLifeCycleActive,
 			KeyProcessingState: model.KeyProcessingState{Status: model.KeyProcessingPending},
 		})
-		p := newTestKeyOperator(env, key, nil)
+		p := newTestKeyOperator(env, key)
 
 		or := p.MarkKeyVersionUsable(t.Context())
 
@@ -1848,7 +1653,7 @@ func TestMarkKeyVersionUsable(t *testing.T) {
 				kv.ProcessingState = processing
 				kv.LifeCycleState = model.KeyLifeCycleSuspended
 			})
-			p := newTestKeyOperator(env, key, nil)
+			p := newTestKeyOperator(env, key)
 			p.KeyVersion = &kv
 
 			// when
@@ -1865,7 +1670,7 @@ func TestMarkKeyVersionUsable(t *testing.T) {
 
 	t.Run("should retry on database error", func(t *testing.T) {
 		env, pc := newPublicationEnv(t)
-		p := newTestKeyOperator(env, pc.key1, nil)
+		p := newTestKeyOperator(env, pc.key1)
 		p.KeyVersion = &pc.kv1
 		dropKeyVersionsTable(t, env.rootDB)
 
@@ -1890,7 +1695,7 @@ func (s staleKeyVersionsStore) ListStaleKeyVersions(context.Context, store.ListS
 func TestReconcileKeySealing(t *testing.T) {
 	t.Run("should finish when there are no stale versions", func(t *testing.T) {
 		env, pc := newPublicationEnv(t)
-		p := newTestKeyOperator(env, pc.key1, nil)
+		p := newTestKeyOperator(env, pc.key1)
 
 		or := p.ReconcileKeySealing(t.Context())
 
@@ -1905,7 +1710,7 @@ func TestReconcileKeySealing(t *testing.T) {
 		old := createMaterialVersion(t, env, key, 1, pc.kv1)
 		want := material(t, env.mgr, key, 1)
 		parent := createMaterialVersion(t, env, pc.key1, pc.kv1.Version+1, pc.kv0)
-		p := newTestKeyOperator(env, key, nil)
+		p := newTestKeyOperator(env, key)
 
 		// when
 		or := p.ReconcileKeySealing(t.Context())
@@ -1933,7 +1738,7 @@ func TestReconcileKeySealing(t *testing.T) {
 			kv.Revision = 2
 			kv.ProcessingState = model.KeyVersionResealing
 		})
-		p := newTestKeyOperator(env, key, nil)
+		p := newTestKeyOperator(env, key)
 
 		// when
 		or := p.ReconcileKeySealing(t.Context())
@@ -1983,7 +1788,7 @@ func TestReconcileKeySealing(t *testing.T) {
 			kv.Revision = 2
 			kv.ProcessingState = model.KeyVersionResealing
 		})
-		p := newTestKeyOperator(env, key, nil)
+		p := newTestKeyOperator(env, key)
 
 		or := p.ReconcileKeySealing(t.Context())
 
@@ -1995,7 +1800,7 @@ func TestReconcileKeySealing(t *testing.T) {
 
 	t.Run("should retry on discovery error", func(t *testing.T) {
 		env, pc := newPublicationEnv(t)
-		p := newTestKeyOperator(env, pc.key1, nil)
+		p := newTestKeyOperator(env, pc.key1)
 		dropKeyVersionsTable(t, env.rootDB)
 
 		or := p.ReconcileKeySealing(t.Context())
@@ -2009,7 +1814,7 @@ func TestReconcileKeySealing(t *testing.T) {
 func TestReconcileChildSealing(t *testing.T) {
 	t.Run("should finish when there are no stale children", func(t *testing.T) {
 		env, pc := newPublicationEnv(t)
-		p := newTestKeyOperator(env, pc.key1, nil)
+		p := newTestKeyOperator(env, pc.key1)
 
 		or := p.ReconcileChildSealing(t.Context())
 
@@ -2024,7 +1829,7 @@ func TestReconcileChildSealing(t *testing.T) {
 			createKeyVersion(t, env.rootKvs, child.TenantID, child.ID, version, &pc.key1.ID, &pc.kv1.Version)
 		}
 		parent := createMaterialVersion(t, env, pc.key1, pc.kv1.Version+1, pc.kv0)
-		p := newTestKeyOperator(env, pc.key1, nil)
+		p := newTestKeyOperator(env, pc.key1)
 
 		// when
 		or := p.ReconcileChildSealing(t.Context())
@@ -2052,7 +1857,7 @@ func TestReconcileChildSealing(t *testing.T) {
 			kv.Revision = 2
 			kv.ProcessingState = model.KeyVersionResealing
 		})
-		p := newTestKeyOperator(env, pc.key1, nil)
+		p := newTestKeyOperator(env, pc.key1)
 
 		or := p.ReconcileChildSealing(t.Context())
 
@@ -2072,7 +1877,7 @@ func TestReconcileChildSealing(t *testing.T) {
 			kv.Revision = 2
 			kv.ProcessingState = model.KeyVersionResealing
 		})
-		p := newTestKeyOperator(env, pc.key1, nil)
+		p := newTestKeyOperator(env, pc.key1)
 
 		or := p.ReconcileChildSealing(t.Context())
 
@@ -2084,7 +1889,7 @@ func TestReconcileChildSealing(t *testing.T) {
 
 	t.Run("should retry on discovery error", func(t *testing.T) {
 		env, pc := newPublicationEnv(t)
-		p := newTestKeyOperator(env, pc.key1, nil)
+		p := newTestKeyOperator(env, pc.key1)
 		dropKeyVersionsTable(t, env.rootDB)
 
 		or := p.ReconcileChildSealing(t.Context())

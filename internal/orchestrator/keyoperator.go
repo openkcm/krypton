@@ -4,10 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
-	"strconv"
 
-	"github.com/openkcm/orbital"
 	"google.golang.org/grpc"
 
 	"github.com/openkcm/krypton/internal/clock"
@@ -35,8 +32,6 @@ type KeyOperatorConfig struct {
 	Registry   *grpcconn.Registry
 	Stores     store.Stores
 	KID        *KeyIdentifier
-	// WorkingState records completed work for subsequent phases.
-	WorkingState *orbital.WorkingState
 }
 
 type (
@@ -94,7 +89,7 @@ func (m *KeyOperator) LoadKey(ctx context.Context) *OrbitalOperatorError {
 	return OrbitalContinue(err)
 }
 
-// CreateVersion ensures an activation version and remembers its identity.
+// CreateVersion selects the activation target, creating version 1 when none exists.
 func (m *KeyOperator) CreateVersion(ctx context.Context) *OrbitalOperatorError {
 	if _, or := m.isRootKey(ctx); or != nil {
 		return or
@@ -104,7 +99,8 @@ func (m *KeyOperator) CreateVersion(ctx context.Context) *OrbitalOperatorError {
 		return or
 	}
 	if activating != nil {
-		return m.rememberTargetVersion(*activating)
+		m.KeyVersion = activating
+		return nil
 	}
 	latest, or := m.latestKeyVersionInProcState(ctx, "")
 	if or != nil {
@@ -115,12 +111,13 @@ func (m *KeyOperator) CreateVersion(ctx context.Context) *OrbitalOperatorError {
 	}
 	// TODO: Revisit once reactivation uses resume
 	if latest.ProcessingState == model.KeyVersionUsable {
-		return m.rememberTargetVersion(*latest)
+		m.KeyVersion = latest
+		return nil
 	}
 	return m.MarkKeyFailed(ctx, fmt.Errorf("%w: cannot activate key in processing state %q", ErrInternal, latest.ProcessingState))
 }
 
-// BumpVersion ensures the next material version, reusing unfinished activation.
+// BumpVersion selects the next material version, reusing unfinished activation.
 func (m *KeyOperator) BumpVersion(ctx context.Context) *OrbitalOperatorError {
 	root, or := m.isRootKey(ctx)
 	if or != nil {
@@ -134,7 +131,8 @@ func (m *KeyOperator) BumpVersion(ctx context.Context) *OrbitalOperatorError {
 		return or
 	}
 	if activating != nil {
-		return m.rememberTargetVersion(*activating)
+		m.KeyVersion = activating
+		return nil
 	}
 	latest, or := m.latestKeyVersionInProcState(ctx, "")
 	if or != nil {
@@ -145,30 +143,6 @@ func (m *KeyOperator) BumpVersion(ctx context.Context) *OrbitalOperatorError {
 		version = latest.Version + 1
 	}
 	return m.createNewVersion(ctx, version)
-}
-
-// LoadTargetKeyVersion reloads the saved target, including already usable versions.
-func (m *KeyOperator) LoadTargetKeyVersion(ctx context.Context) *OrbitalOperatorError {
-	if m.Key == nil {
-		return OrbitalFail(fmt.Errorf("%w: key is nil", ErrInternal))
-	}
-	query, err := m.targetVersionQuery()
-	if err != nil {
-		return OrbitalFail(err)
-	}
-	result, err := m.cfg.Stores.KeyVersions.GetKeyVersion(ctx, query)
-	if errors.Is(err, store.ErrKeyVersionNotFound) {
-		return m.MarkKeyFailed(ctx, fmt.Errorf("target version not found: %w", err))
-	}
-	if err != nil {
-		return OrbitalContinue(err)
-	}
-	kv := result.KeyVersion
-	if kv.ProcessingState != model.KeyVersionActivating && kv.ProcessingState != model.KeyVersionUsable {
-		return m.MarkKeyFailed(ctx, fmt.Errorf("%w: cannot materialize target in processing state %q", ErrInternal, kv.ProcessingState))
-	}
-	m.KeyVersion = &kv
-	return nil
 }
 
 // GenerateAndSealLocalSecret generates and seals local key material when needed.
@@ -386,7 +360,8 @@ func (m *KeyOperator) createNewVersion(ctx context.Context, version int) *Orbita
 	if _, err := m.cfg.Stores.KeyVersions.CreateKeyVersion(ctx, store.CreateKeyVersionQuery{KeyVersion: kv}); err != nil {
 		return OrbitalContinue(err)
 	}
-	return m.rememberTargetVersion(kv)
+	m.KeyVersion = &kv
+	return nil
 }
 
 // latestKeyVersionInProcState returns nil when no version matches; an empty state matches all.
@@ -408,55 +383,6 @@ func (m *KeyOperator) latestKeyVersionInProcState(ctx context.Context, state mod
 		return nil, nil
 	}
 	return &result.KeyVersions[0], nil
-}
-
-func (m *KeyOperator) rememberTargetVersion(kv model.KeyVersion) *OrbitalOperatorError {
-	if m.cfg.WorkingState == nil {
-		return OrbitalFail(fmt.Errorf("%w: missing working state", ErrInternal))
-	}
-	m.cfg.WorkingState.Set("target_version", kv.Version)
-	m.cfg.WorkingState.Set("target_revision", kv.Revision)
-	return nil
-}
-
-func (m *KeyOperator) targetVersionQuery() (store.GetKeyVersionQuery, error) {
-	if m.cfg.WorkingState == nil {
-		return store.GetKeyVersionQuery{}, fmt.Errorf("%w: missing working state", ErrInternal)
-	}
-	version, versionOK := m.cfg.WorkingState.Value("target_version")
-	revision, revisionOK := m.cfg.WorkingState.Value("target_revision")
-	if !versionOK || !revisionOK {
-		return store.GetKeyVersionQuery{}, fmt.Errorf("%w: missing target version or revision", ErrInternal)
-	}
-	targetVersion, err := positiveStateInt(version)
-	if err != nil {
-		return store.GetKeyVersionQuery{}, fmt.Errorf("target version: %w", err)
-	}
-	targetRevision, err := positiveStateInt(revision)
-	if err != nil {
-		return store.GetKeyVersionQuery{}, fmt.Errorf("target revision: %w", err)
-	}
-	return store.GetKeyVersionQuery{
-		TenantID: m.Key.TenantID, KeyID: m.Key.ID, Version: targetVersion, Revision: targetRevision,
-	}, nil
-}
-
-// positiveStateInt handles integers set directly and numbers decoded from JSON.
-func positiveStateInt(value any) (int, error) {
-	switch v := value.(type) {
-	case int:
-		if v > 0 {
-			return v, nil
-		}
-	case float64:
-		// The exclusive upper bound avoids rounding MaxInt upward.
-		limit := math.Ldexp(1, strconv.IntSize-1)
-		if v >= 1 && v < limit && math.Trunc(v) == v {
-			return int(v), nil
-		}
-	}
-	return 0, fmt.Errorf("%w: expected a positive integer, got %v (%T)",
-		ErrInternal, value, value)
 }
 
 func (m *KeyOperator) isComplete() error {

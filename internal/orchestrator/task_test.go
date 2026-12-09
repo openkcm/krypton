@@ -239,37 +239,20 @@ func TestActivate_Handler(t *testing.T) {
 		assert.Equal(t, target.Revision, got.Revision)
 	})
 
-	t.Run("should reuse the target version after checkpoint loss", func(t *testing.T) {
+	t.Run("should reuse the usable version when provision is replayed", func(t *testing.T) {
 		env, pc := newPublicationEnv(t)
 		key := createKeyWithState(t, env.rootKs, env.tenant.ID, pc.key1.ID, rootName, model.KeyLifeCycleActive)
 		subj := env.handler(t, cfg)
 		req := newTaskRequest(t, key)
 		replay := req
-		runTaskPhase(t, subj, &req) // Create the target version, then lose its checkpoint.
+		runTaskPhase(t, subj, &req) // Provision the target version, then lose the response.
+		want := material(t, env.mgr, key, 1)
 
 		runTaskPhase(t, subj, &replay)
 
-		assert.JSONEq(t, `{"phase":"materialize","target_version":1,"target_revision":1}`, string(replay.WorkingState))
+		assert.JSONEq(t, `{"phase":"reconcile"}`, string(replay.WorkingState))
 		assert.JSONEq(t, string(req.WorkingState), string(replay.WorkingState))
-		assert.Equal(t, model.KeyVersionActivating, getKeyVersion(t, env.rootKvs, key, 1, 1).ProcessingState)
-		runTaskToCompletion(t, subj, &replay)
-		assertVersionCount(t, env.rootKvs, key, 1)
-		assertKeyState(t, env.rootKs, key, model.KeyProcessingCompleted, model.KeyLifeCycleActive)
-	})
-
-	t.Run("should preserve material when materialization phase is replayed", func(t *testing.T) {
-		env, pc := newPublicationEnv(t)
-		key := createKeyWithState(t, env.rootKs, env.tenant.ID, pc.key1.ID, rootName, model.KeyLifeCycleActive)
-		createActivatingVersion(t, env.rootKvs, key)
-		subj := env.handler(t, cfg)
-		req := newTaskRequest(t, key)
-		runTaskPhase(t, subj, &req)
-		replay := req
-		runTaskPhase(t, subj, &req)
-		want := material(t, env.mgr, key, 1)
-
-		runTaskPhase(t, subj, &replay) // Retry using the checkpoint before materialization.
-
+		assert.Equal(t, model.KeyVersionUsable, getKeyVersion(t, env.rootKvs, key, 1, 1).ProcessingState)
 		assert.Equal(t, want, material(t, env.mgr, key, 1))
 		runTaskToCompletion(t, subj, &replay)
 		assertVersionCount(t, env.rootKvs, key, 1)
@@ -279,12 +262,12 @@ func TestActivate_Handler(t *testing.T) {
 	t.Run("should reconcile a version created before parent rotation", func(t *testing.T) {
 		env, pc := newPublicationEnv(t)
 		key := createKeyWithState(t, env.rootKs, env.tenant.ID, pc.key1.ID, rootName, model.KeyLifeCycleActive)
+		createActivatingVersion(t, env.rootKvs, key) // Left behind under parent version 1.
 		subj := env.handler(t, cfg)
 		req := newTaskRequest(t, key)
-		runTaskPhase(t, subj, &req) // Create the target version under parent version 1.
 		rotate, parentReq := beginRotation(t, env, pc.key1)
-		runTaskToCompletion(t, rotate, &parentReq) // Complete parent rotation before child materialization.
-		runTaskPhase(t, subj, &req)                // Materialize the child under parent version 1.
+		runTaskToCompletion(t, rotate, &parentReq) // Complete parent rotation before child provisioning.
+		runTaskPhase(t, subj, &req)                // Provision the child under parent version 1.
 		want := material(t, env.mgr, key, 1)
 		assertKeyState(t, env.rootKs, key, model.KeyProcessingPending, model.KeyLifeCycleActive)
 
@@ -632,7 +615,7 @@ func TestCommon_Handlers(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestRotate_Handler(t *testing.T) {
-	t.Run("should materialize the next key version", func(t *testing.T) {
+	t.Run("should provision the next key version", func(t *testing.T) {
 		env, pc := newPublicationEnv(t)
 		subj, req := beginRotation(t, env, pc.key1)
 		want := material(t, env.mgr, pc.key1, pc.kv1.Version)
@@ -647,40 +630,20 @@ func TestRotate_Handler(t *testing.T) {
 		assertKeyState(t, env.rootKs, pc.key1, model.KeyProcessingCompleted, model.KeyLifeCycleActive)
 	})
 
-	t.Run("should reuse the target version after checkpoint loss", func(t *testing.T) {
+	// Accepted trade-off: a replay after a lost response bumps one extra version.
+	t.Run("should bump again when a committed provision phase is replayed", func(t *testing.T) {
 		env, pc := newPublicationEnv(t)
 		subj, req := beginRotation(t, env, pc.key1)
-		replay := req
-		runTaskPhase(t, subj, &req)
-
-		runTaskPhase(t, subj, &replay)
-
-		assert.JSONEq(t, string(jsonMarshal(t, map[string]any{
-			"phase": "materialize", "target_version": pc.kv1.Version + 1, "target_revision": 1,
-		})), string(replay.WorkingState))
-		assert.JSONEq(t, string(req.WorkingState), string(replay.WorkingState))
-		assert.Equal(t, model.KeyVersionActivating, getKeyVersion(t, env.rootKvs, pc.key1, pc.kv1.Version+1, 1).ProcessingState)
-		runTaskToCompletion(t, subj, &replay)
-		assertVersionCount(t, env.rootKvs, pc.key1, 2)
-		assertKeyState(t, env.rootKs, pc.key1, model.KeyProcessingCompleted, model.KeyLifeCycleActive)
-	})
-
-	t.Run("should preserve material when materialization phase is replayed", func(t *testing.T) {
-		env, pc := newPublicationEnv(t)
-		subj, req := beginRotation(t, env, pc.key1)
-		runTaskPhase(t, subj, &req)
-		current, err := orchestrator.CurrentKeyVersion(t.Context(), env.rootKvs, pc.key1.TenantID, pc.key1.ID)
-		require.NoError(t, err)
-		assert.Equal(t, pc.kv1.Version, current.Version)
 		replay := req
 		runTaskPhase(t, subj, &req)
 		want := material(t, env.mgr, pc.key1, pc.kv1.Version+1)
 
 		runTaskPhase(t, subj, &replay)
 
+		assert.Equal(t, model.KeyVersionUsable, getKeyVersion(t, env.rootKvs, pc.key1, pc.kv1.Version+2, 1).ProcessingState)
 		assert.Equal(t, want, material(t, env.mgr, pc.key1, pc.kv1.Version+1))
 		runTaskToCompletion(t, subj, &replay)
-		assertVersionCount(t, env.rootKvs, pc.key1, 2)
+		assertVersionCount(t, env.rootKvs, pc.key1, 3)
 		assertKeyState(t, env.rootKs, pc.key1, model.KeyProcessingCompleted, model.KeyLifeCycleActive)
 	})
 
@@ -725,17 +688,17 @@ func TestRotate_Handler(t *testing.T) {
 	t.Run("should finish an older resealing plan when the parent rotates again", func(t *testing.T) {
 		env, pc := newPublicationEnv(t)
 		child := createKeyWithState(t, env.rootKs, env.tenant.ID, pc.key1.ID, rootName, model.KeyLifeCycleActive)
+		createActivatingVersion(t, env.rootKvs, child) // Left behind under parent version 1.
 		activate := env.handler(t, orchestrator.ActivateHandlerConfig())
 		childReq := newTaskRequest(t, child)
-		runTaskPhase(t, activate, &childReq) // Create the target version under parent version 1.
 		rotate, req := beginRotation(t, env, pc.key1)
 		runTaskToCompletion(t, rotate, &req) // Complete rotation to parent version 2.
-		runTaskPhase(t, activate, &childReq) // Materialize the child under parent version 1.
+		runTaskPhase(t, activate, &childReq) // Provision the child under parent version 1.
 		want := material(t, env.mgr, child, 1)
 		runTaskPhase(t, activate, &childReq) // Create the resealing plan targeting parent version 2.
 
 		rotate, req = beginRotation(t, env, pc.key1)
-		runTaskToCompletion(t, rotate, &req) // Materialize parent version 3 and reconcile both child revisions.
+		runTaskToCompletion(t, rotate, &req) // Provision parent version 3 and reconcile both child revisions.
 		runTaskToCompletion(t, activate, &childReq)
 
 		kv, err := orchestrator.CurrentKeyVersion(t.Context(), env.rootKvs, child.TenantID, child.ID)
@@ -756,8 +719,7 @@ func TestRotate_Handler(t *testing.T) {
 		want := material(t, remote.manager, child, 1)
 		_, req := beginRotation(t, env, pc.key1)
 		subj := env.handlerWith(orchestrator.RotateHandlerConfig(), nil, registry, nil)
-		runTaskPhase(t, subj, &req) // Create the target version.
-		runTaskPhase(t, subj, &req) // Materialize the target version.
+		runTaskPhase(t, subj, &req) // Provision the target version.
 		runTaskPhase(t, subj, &req) // Create the child resealing plan.
 
 		resp := runTaskPhase(t, subj, &req)
@@ -806,19 +768,18 @@ func TestTaskCheckpointRollback(t *testing.T) {
 		cfg := orchestrator.ActivateHandlerConfig()
 		subj := env.handlerWith(cfg, nil, registry, nil)
 		req := newTaskRequest(t, key)
-		runTaskPhase(t, subj, &req)
-		checkpoint := append([]byte(nil), req.WorkingState...)
 		broken := env.handlerWith(cfg, rollbackPhase{storesql.NewTransactor(env.rootDB)}, registry, nil)
 
-		resp := runTaskPhase(t, broken, &req)
+		resp := runTaskPhase(t, broken, &req) // The agent write survives the root rollback.
 
 		assertTaskRetry(t, resp)
-		assert.Equal(t, checkpoint, req.WorkingState)
-		assert.Equal(t, model.KeyVersionActivating, getKeyVersion(t, env.rootKvs, key, 1, 1).ProcessingState)
+		assertVersionCount(t, env.rootKvs, key, 0)
 		assert.Equal(t, model.KeyVersionUsable, getKeyVersion(t, agent.kvStore, key, 1, 1).ProcessingState)
 		want := material(t, remote.manager, key, 1)
 		runTaskToCompletion(t, subj, &req)
 		assert.Equal(t, want, material(t, remote.manager, key, 1))
+		assertVersionCount(t, env.rootKvs, key, 1)
+		assertVersionCount(t, agent.kvStore, key, 1)
 		assertKeyState(t, env.rootKs, key, model.KeyProcessingCompleted, model.KeyLifeCycleActive)
 	})
 }

@@ -50,10 +50,9 @@ const (
 )
 
 const (
-	versionPhase     = "version"
-	materializePhase = "materialize"
-	reconcilePhase   = "reconcile"
-	applyPhase       = "apply"
+	provisionPhase = "provision"
+	reconcilePhase = "reconcile"
+	applyPhase     = "apply"
 )
 
 var (
@@ -90,17 +89,10 @@ func ActivateHandlerConfig() HandlerConfig {
 		skipIfCompleted: true,
 		phases: []operatorPhase{
 			{
-				name: versionPhase,
+				name: provisionPhase,
 				pipeline: func(op *KeyOperator) []operatorStepFunc {
-					return []operatorStepFunc{
-						op.LoadKey,
-						op.CreateVersion,
-					}
+					return provisionVersionPipeline(op, op.CreateVersion)
 				},
-			},
-			{
-				name:     materializePhase,
-				pipeline: materializeVersionPipeline,
 			},
 			{
 				name: reconcilePhase,
@@ -118,6 +110,9 @@ func ActivateHandlerConfig() HandlerConfig {
 
 // TODO: Key and task completion are separate writes. A new rotation can start
 // before the previous task terminates, allowing its retries to interfere.
+//
+// TODO: Replaying a committed provision phase (e.g. a lost task response) bumps
+// one extra version.
 func RotateHandlerConfig() HandlerConfig {
 	return HandlerConfig{
 		handlerType: RotateKey,
@@ -125,17 +120,10 @@ func RotateHandlerConfig() HandlerConfig {
 		toStatus:    model.KeyProcessingRotating,
 		phases: []operatorPhase{
 			{
-				name: versionPhase,
+				name: provisionPhase,
 				pipeline: func(op *KeyOperator) []operatorStepFunc {
-					return []operatorStepFunc{
-						op.LoadKey,
-						op.BumpVersion,
-					}
+					return provisionVersionPipeline(op, op.BumpVersion)
 				},
-			},
-			{
-				name:     materializePhase,
-				pipeline: materializeVersionPipeline,
 			},
 			{
 				name: reconcilePhase,
@@ -203,10 +191,10 @@ func DestroyHandlerConfig() HandlerConfig {
 	}
 }
 
-func materializeVersionPipeline(op *KeyOperator) []operatorStepFunc {
+func provisionVersionPipeline(op *KeyOperator, versionStep operatorStepFunc) []operatorStepFunc {
 	return []operatorStepFunc{
 		op.LoadKey,
-		op.LoadTargetKeyVersion,
+		versionStep,
 		op.GenerateAndSealLocalSecret,
 		op.UpsertRemoteKey,
 		op.UpsertRemoteKeyVersion,

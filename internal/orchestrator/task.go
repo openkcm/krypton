@@ -93,12 +93,11 @@ func (m *TaskHandler) executePhase(ctx context.Context, kid KeyIdentifier, phase
 		}),
 		func(ctx context.Context, stores store.Stores) error {
 			op := NewKeyOperator(KeyOperatorConfig{
-				Manager:      m.manager,
-				RootConfig:   m.rootCfg,
-				Registry:     m.registry,
-				Stores:       stores,
-				KID:          &kid,
-				WorkingState: state,
+				Manager:    m.manager,
+				RootConfig: m.rootCfg,
+				Registry:   m.registry,
+				Stores:     stores,
+				KID:        &kid,
 			})
 			or = op.Execute(ctx, phase.pipeline)
 			return or.checkRollback()
