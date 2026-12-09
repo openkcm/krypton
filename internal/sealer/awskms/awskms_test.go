@@ -7,7 +7,6 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"github.com/openkcm/krypton/internal/sealer/awskms"
-	"github.com/openkcm/krypton/internal/sealer/idp"
 )
 
 const (
@@ -61,8 +60,8 @@ func TestAuthValidation(t *testing.T) {
 	static := func() *awskms.StaticCredentials {
 		return &awskms.StaticCredentials{AccessKeyID: "AKIAEXAMPLE", SecretAccessKey: "secret"}
 	}
-	webID := func() *idp.Credentials {
-		return &idp.Credentials{
+	webID := func() *awskms.WebIdentityCredentials {
+		return &awskms.WebIdentityCredentials{
 			TokenEndpoint: "https://idp.example/token",
 			ClientID:      "client",
 			ClientSecret:  "secret",
@@ -97,23 +96,23 @@ func TestAuthValidation(t *testing.T) {
 		{name: "web identity valid", auth: &awskms.Auth{RoleARN: testRoleARN, WebIdentity: webID()}},
 		{
 			name: "web identity scope and audience",
-			auth: &awskms.Auth{RoleARN: testRoleARN, WebIdentity: &idp.Credentials{
+			auth: &awskms.Auth{RoleARN: testRoleARN, WebIdentity: &awskms.WebIdentityCredentials{
 				TokenEndpoint: "https://idp.example/token",
 				ClientID:      "client",
 				ClientSecret:  "secret",
 				Scope:         "s",
 				Audience:      "a",
 			}},
-			wantErr: idp.ErrScopeAudienceExclusive,
+			wantErr: awskms.ErrScopeAudienceExclusive,
 		},
 		{
 			name: "web identity token endpoint not https",
-			auth: &awskms.Auth{RoleARN: testRoleARN, WebIdentity: &idp.Credentials{
+			auth: &awskms.Auth{RoleARN: testRoleARN, WebIdentity: &awskms.WebIdentityCredentials{
 				TokenEndpoint: "http://idp.example/token",
 				ClientID:      "client",
 				ClientSecret:  "secret",
 			}},
-			wantErr: idp.ErrTokenEndpointInvalid,
+			wantErr: awskms.ErrTokenEndpointInvalid,
 		},
 		{
 			name:    "access key ID missing",

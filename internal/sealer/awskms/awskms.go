@@ -6,7 +6,6 @@ import (
 	"regexp"
 
 	"github.com/openkcm/krypton/internal/sealer"
-	"github.com/openkcm/krypton/internal/sealer/idp"
 )
 
 const TypeAwsKms sealer.Type = "awskms"
@@ -58,10 +57,10 @@ func httpsURL(raw string) bool {
 }
 
 type Auth struct {
-	RoleARN     string             `yaml:"role_arn"`
-	ExternalID  string             `yaml:"external_id"`
-	Static      *StaticCredentials `yaml:"static"`
-	WebIdentity *idp.Credentials   `yaml:"web_identity"`
+	RoleARN     string                  `yaml:"role_arn"`
+	ExternalID  string                  `yaml:"external_id"`
+	Static      *StaticCredentials      `yaml:"static"`
+	WebIdentity *WebIdentityCredentials `yaml:"web_identity"`
 }
 
 var _ sealer.SealerAuth = (*Auth)(nil)

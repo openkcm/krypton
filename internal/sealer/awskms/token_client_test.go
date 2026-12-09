@@ -1,4 +1,4 @@
-package idp_test
+package awskms
 
 import (
 	"io"
@@ -8,11 +8,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/openkcm/krypton/internal/sealer/idp"
 )
 
-func TestClientToken(t *testing.T) {
+func TestTokenClient(t *testing.T) {
 	// given
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "client_credentials", r.PostFormValue("grant_type"))
@@ -22,7 +20,7 @@ func TestClientToken(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client := idp.NewClient(idp.Credentials{
+	client := newTokenClient(WebIdentityCredentials{
 		TokenEndpoint: server.URL,
 		ClientID:      "client",
 		ClientSecret:  "secret",

@@ -14,7 +14,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/openkcm/krypton/internal/sealer"
-	"github.com/openkcm/krypton/internal/sealer/idp"
 	"github.com/openkcm/krypton/internal/securemem"
 )
 
@@ -215,7 +214,7 @@ func TestNewClientEndpoint(t *testing.T) {
 func TestNewClientWithWebIdentity(t *testing.T) {
 	auth := Auth{
 		RoleARN: testAuth.RoleARN,
-		WebIdentity: &idp.Credentials{
+		WebIdentity: &WebIdentityCredentials{
 			TokenEndpoint: "https://idp.example/token",
 			ClientID:      "client",
 			ClientSecret:  "secret",

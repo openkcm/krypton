@@ -10,7 +10,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/openkcm/krypton/internal/sealer"
-	"github.com/openkcm/krypton/internal/sealer/idp"
+	"github.com/openkcm/krypton/internal/sealer/awskms"
 	"github.com/openkcm/krypton/internal/sealer/providertest"
 	"github.com/openkcm/krypton/pkg/api/v1/proto"
 	"github.com/openkcm/krypton/pkg/api/v1/proto/admin/rootkey"
@@ -148,7 +148,7 @@ func TestCreateProvider(t *testing.T) {
 		}}
 		_, err := setup.client.CreateProvider(t.Context(), req)
 		assertRPCError(t, err, codes.InvalidArgument, proto.Code_ERROR_CODE_ABORT)
-		assert.Equal(t, idp.ErrScopeAudienceExclusive.Error(), status.Convert(err).Message())
+		assert.Equal(t, awskms.ErrScopeAudienceExclusive.Error(), status.Convert(err).Message())
 	})
 
 	t.Run("returns not found for missing tenant", func(t *testing.T) {

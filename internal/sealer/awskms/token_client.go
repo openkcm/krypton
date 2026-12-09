@@ -1,4 +1,4 @@
-package idp
+package awskms
 
 import (
 	"context"
@@ -14,7 +14,7 @@ import (
 	"golang.org/x/oauth2/clientcredentials"
 )
 
-const requestTimeout = 10 * time.Second
+const tokenRequestTimeout = 10 * time.Second
 
 var (
 	ErrTokenRequest = errors.New("identity token request failed")
@@ -22,8 +22,8 @@ var (
 )
 
 var (
-	httpClient = &http.Client{
-		Timeout:       requestTimeout,
+	tokenHTTPClient = &http.Client{
+		Timeout:       tokenRequestTimeout,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	oauthErrorCodes = []string{
@@ -32,11 +32,11 @@ var (
 	}
 )
 
-type Client struct {
+type tokenClient struct {
 	config *clientcredentials.Config
 }
 
-func NewClient(c Credentials) *Client {
+func newTokenClient(c WebIdentityCredentials) *tokenClient {
 	config := &clientcredentials.Config{
 		ClientID:     c.ClientID,
 		ClientSecret: c.ClientSecret,
@@ -46,11 +46,11 @@ func NewClient(c Credentials) *Client {
 	if audience := strings.TrimSpace(c.Audience); audience != "" {
 		config.EndpointParams = url.Values{"audience": {audience}}
 	}
-	return &Client{config: config}
+	return &tokenClient{config: config}
 }
 
-func (m *Client) Token(ctx context.Context) (string, error) {
-	token, err := m.config.Token(context.WithValue(ctx, oauth2.HTTPClient, httpClient))
+func (m *tokenClient) Token(ctx context.Context) (string, error) {
+	token, err := m.config.Token(context.WithValue(ctx, oauth2.HTTPClient, tokenHTTPClient))
 	if err != nil {
 		return "", tokenError(err)
 	}
