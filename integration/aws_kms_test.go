@@ -143,6 +143,7 @@ func TestAWSKMSRootKeyWithWebIdentity(t *testing.T) {
 			activateKey(t, kCli, tenantID, k1ID, false)
 
 			// then
+			// TODO: fail the activation on terminal sealer errors instead of leaving the key pending.
 			assertKeyNeverActivated(t, kCli, tenantID, k1ID)
 		})
 	}
