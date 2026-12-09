@@ -17,7 +17,7 @@ func (m *Auth) method() (awsAuth, error) {
 	case m.Static != nil && m.WebIdentity != nil:
 		return nil, ErrMultipleAuthMethods
 	case m.Static != nil:
-		method = staticAuth{roleARN: m.RoleARN, externalID: m.ExternalID, creds: *m.Static}
+		method = staticAuth{roleARN: m.RoleARN, creds: *m.Static}
 	case m.WebIdentity != nil:
 		method = webIdentityAuth{roleARN: m.RoleARN, creds: *m.WebIdentity}
 	default:
@@ -28,9 +28,6 @@ func (m *Auth) method() (awsAuth, error) {
 	}
 	if m.RoleARN == "" {
 		return nil, ErrRoleARNMissing
-	}
-	if m.ExternalID != "" && !validExternalID(m.ExternalID) {
-		return nil, ErrExternalIDInvalid
 	}
 	return method, nil
 }

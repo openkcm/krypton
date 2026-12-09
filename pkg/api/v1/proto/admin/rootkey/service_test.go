@@ -151,6 +151,25 @@ func TestCreateProvider(t *testing.T) {
 		assert.Equal(t, awskms.ErrScopeAudienceExclusive.Error(), status.Convert(err).Message())
 	})
 
+	t.Run("validates aws_kms static external id", func(t *testing.T) {
+		req := validCreateRequest(tenant.ID, uuid.New().String())
+		req.Provider.Provider = &rootkey.Provider_AwsKms{AwsKms: &rootkey.AwsKmsProvider{
+			Config: &rootkey.AwsKmsConfig{Region: "eu-central-1"},
+			Auth: &rootkey.AwsKmsAuth{
+				RoleArn: "arn:aws:iam::111122223333:role/krypton",
+				CredentialSource: &rootkey.AwsKmsAuth_Static{Static: &rootkey.AwsStaticCredentials{
+					AccessKeyId:     "AKIAEXAMPLE",
+					SecretAccessKey: "secret",
+					ExternalId:      "ext#id",
+				}},
+			},
+			ProviderKey: &rootkey.AwsKmsKey{KeyArn: "arn:aws:kms:eu-central-1:111122223333:key/1234abcd"},
+		}}
+		_, err := setup.client.CreateProvider(t.Context(), req)
+		assertRPCError(t, err, codes.InvalidArgument, proto.Code_ERROR_CODE_ABORT)
+		assert.Equal(t, awskms.ErrExternalIDInvalid.Error(), status.Convert(err).Message())
+	})
+
 	t.Run("returns not found for missing tenant", func(t *testing.T) {
 		_, err := setup.client.CreateProvider(t.Context(), validCreateRequest(uuid.New().String(), uuid.New().String()))
 		assertRPCError(t, err, codes.NotFound, proto.Code_ERROR_CODE_ABORT)

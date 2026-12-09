@@ -17,6 +17,7 @@ var (
 type StaticCredentials struct {
 	AccessKeyID     string `yaml:"access_key_id"`
 	SecretAccessKey string `yaml:"secret_access_key"`
+	ExternalID      string `yaml:"external_id"`
 }
 
 func (m *StaticCredentials) Validate() error {
@@ -26,13 +27,15 @@ func (m *StaticCredentials) Validate() error {
 	if m.SecretAccessKey == "" {
 		return ErrSecretAccessKeyMissing
 	}
+	if m.ExternalID != "" && !validExternalID(m.ExternalID) {
+		return ErrExternalIDInvalid
+	}
 	return nil
 }
 
 type staticAuth struct {
-	roleARN    string
-	externalID string
-	creds      StaticCredentials
+	roleARN string
+	creds   StaticCredentials
 }
 
 func (m staticAuth) validate() error {
@@ -49,8 +52,8 @@ func (m staticAuth) provider(config Config) aws.CredentialsProvider {
 		m.roleARN,
 		func(o *stscreds.AssumeRoleOptions) {
 			o.RoleSessionName = roleSessionName
-			if m.externalID != "" {
-				o.ExternalID = aws.String(m.externalID)
+			if m.creds.ExternalID != "" {
+				o.ExternalID = aws.String(m.creds.ExternalID)
 			}
 		},
 	)

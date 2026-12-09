@@ -58,7 +58,6 @@ func httpsURL(raw string) bool {
 
 type Auth struct {
 	RoleARN     string                  `yaml:"role_arn"`
-	ExternalID  string                  `yaml:"external_id"`
 	Static      *StaticCredentials      `yaml:"static"`
 	WebIdentity *WebIdentityCredentials `yaml:"web_identity"`
 }

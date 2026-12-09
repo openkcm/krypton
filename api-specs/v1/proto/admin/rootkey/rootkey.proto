@@ -100,7 +100,6 @@ message TestProviderAuth {
 
 message AwsKmsAuth {
   string role_arn = 1;
-  string external_id = 2;
 
   oneof credential_source {
     AwsRuntimeCredentials runtime = 3;
@@ -109,11 +108,14 @@ message AwsKmsAuth {
   }
 }
 
-message AwsRuntimeCredentials {}
+message AwsRuntimeCredentials {
+  string external_id = 1;
+}
 
 message AwsStaticCredentials {
   string access_key_id = 1;
-  string secret_access_key = 2; 
+  string secret_access_key = 2;
+  string external_id = 3;
 }
 
 message AwsWebIdentityCredentials {

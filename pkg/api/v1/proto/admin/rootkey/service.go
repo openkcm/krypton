@@ -203,14 +203,12 @@ func awsKmsAuth(a *AwsKmsAuth) (*awskms.Auth, error) {
 		return nil, unsupportedProvider()
 	}
 
-	auth := &awskms.Auth{
-		RoleARN:    a.GetRoleArn(),
-		ExternalID: a.GetExternalId(),
-	}
+	auth := &awskms.Auth{RoleARN: a.GetRoleArn()}
 	if s := a.GetStatic(); s != nil {
 		auth.Static = &awskms.StaticCredentials{
 			AccessKeyID:     s.GetAccessKeyId(),
 			SecretAccessKey: s.GetSecretAccessKey(),
+			ExternalID:      s.GetExternalId(),
 		}
 	}
 	if w := a.GetWebIdentity(); w != nil {
