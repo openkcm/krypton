@@ -15,16 +15,16 @@ type webIdentityAuth struct {
 	creds   idp.Credentials
 }
 
-func (a webIdentityAuth) validate() error {
-	return a.creds.Validate()
+func (m webIdentityAuth) validate() error {
+	return m.creds.Validate()
 }
 
-func (a webIdentityAuth) provider(config Config) aws.CredentialsProvider {
+func (m webIdentityAuth) provider(config Config) aws.CredentialsProvider {
 	stsClient := sts.NewFromConfig(aws.Config{Region: config.Region}, func(o *sts.Options) {
 		o.BaseEndpoint = optionalURL(config.STSEndpoint)
 	})
-	retriever := identityTokenRetriever{client: idp.NewClient(a.creds)}
-	return stscreds.NewWebIdentityRoleProvider(stsClient, a.roleARN, retriever,
+	retriever := identityTokenRetriever{client: idp.NewClient(m.creds)}
+	return stscreds.NewWebIdentityRoleProvider(stsClient, m.roleARN, retriever,
 		func(o *stscreds.WebIdentityRoleOptions) {
 			o.RoleSessionName = roleSessionName
 		},
@@ -37,8 +37,8 @@ type identityTokenRetriever struct {
 
 var _ stscreds.IdentityTokenRetriever = identityTokenRetriever{}
 
-func (r identityTokenRetriever) GetIdentityToken() ([]byte, error) {
-	token, err := r.client.Token(context.Background())
+func (m identityTokenRetriever) GetIdentityToken() ([]byte, error) {
+	token, err := m.client.Token(context.Background())
 	if err != nil {
 		return nil, err
 	}

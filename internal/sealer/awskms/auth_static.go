@@ -19,11 +19,11 @@ type StaticCredentials struct {
 	SecretAccessKey string `yaml:"secret_access_key"`
 }
 
-func (s *StaticCredentials) Validate() error {
-	if s.AccessKeyID == "" {
+func (m *StaticCredentials) Validate() error {
+	if m.AccessKeyID == "" {
 		return ErrAccessKeyIDMissing
 	}
-	if s.SecretAccessKey == "" {
+	if m.SecretAccessKey == "" {
 		return ErrSecretAccessKeyMissing
 	}
 	return nil
@@ -35,22 +35,22 @@ type staticAuth struct {
 	creds      StaticCredentials
 }
 
-func (a staticAuth) validate() error {
-	return a.creds.Validate()
+func (m staticAuth) validate() error {
+	return m.creds.Validate()
 }
 
-func (a staticAuth) provider(config Config) aws.CredentialsProvider {
+func (m staticAuth) provider(config Config) aws.CredentialsProvider {
 	base := aws.Config{
 		Region:      config.Region,
-		Credentials: credentials.NewStaticCredentialsProvider(a.creds.AccessKeyID, a.creds.SecretAccessKey, ""),
+		Credentials: credentials.NewStaticCredentialsProvider(m.creds.AccessKeyID, m.creds.SecretAccessKey, ""),
 	}
 	return stscreds.NewAssumeRoleProvider(
 		sts.NewFromConfig(base, func(o *sts.Options) { o.BaseEndpoint = optionalURL(config.STSEndpoint) }),
-		a.roleARN,
+		m.roleARN,
 		func(o *stscreds.AssumeRoleOptions) {
 			o.RoleSessionName = roleSessionName
-			if a.externalID != "" {
-				o.ExternalID = aws.String(a.externalID)
+			if m.externalID != "" {
+				o.ExternalID = aws.String(m.externalID)
 			}
 		},
 	)

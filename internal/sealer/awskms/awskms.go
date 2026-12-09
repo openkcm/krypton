@@ -66,8 +66,8 @@ type Auth struct {
 
 var _ sealer.SealerAuth = (*Auth)(nil)
 
-func (a *Auth) ValidateSealerAuth() error {
-	_, err := a.method()
+func (m *Auth) ValidateSealerAuth() error {
+	_, err := m.method()
 	return err
 }
 

@@ -9,27 +9,27 @@ type awsAuth interface {
 	provider(config Config) aws.CredentialsProvider
 }
 
-func (a *Auth) method() (awsAuth, error) {
+func (m *Auth) method() (awsAuth, error) {
 	var method awsAuth
 	switch {
-	case a == nil:
+	case m == nil:
 		return nil, ErrNoAuthMethod
-	case a.Static != nil && a.WebIdentity != nil:
+	case m.Static != nil && m.WebIdentity != nil:
 		return nil, ErrMultipleAuthMethods
-	case a.Static != nil:
-		method = staticAuth{roleARN: a.RoleARN, externalID: a.ExternalID, creds: *a.Static}
-	case a.WebIdentity != nil:
-		method = webIdentityAuth{roleARN: a.RoleARN, creds: *a.WebIdentity}
+	case m.Static != nil:
+		method = staticAuth{roleARN: m.RoleARN, externalID: m.ExternalID, creds: *m.Static}
+	case m.WebIdentity != nil:
+		method = webIdentityAuth{roleARN: m.RoleARN, creds: *m.WebIdentity}
 	default:
 		return nil, ErrNoAuthMethod
 	}
 	if err := method.validate(); err != nil {
 		return nil, err
 	}
-	if a.RoleARN == "" {
+	if m.RoleARN == "" {
 		return nil, ErrRoleARNMissing
 	}
-	if a.ExternalID != "" && !validExternalID(a.ExternalID) {
+	if m.ExternalID != "" && !validExternalID(m.ExternalID) {
 		return nil, ErrExternalIDInvalid
 	}
 	return method, nil

@@ -22,20 +22,20 @@ type Credentials struct {
 	Audience      string `yaml:"audience,omitempty"`
 }
 
-func (c *Credentials) Validate() error {
-	if c.TokenEndpoint == "" {
+func (m *Credentials) Validate() error {
+	if m.TokenEndpoint == "" {
 		return ErrTokenEndpointMissing
 	}
-	if u, err := url.Parse(c.TokenEndpoint); err != nil || u.Scheme != "https" || u.Host == "" {
+	if u, err := url.Parse(m.TokenEndpoint); err != nil || u.Scheme != "https" || u.Host == "" {
 		return ErrTokenEndpointInvalid
 	}
-	if c.ClientID == "" {
+	if m.ClientID == "" {
 		return ErrClientIDMissing
 	}
-	if c.ClientSecret == "" {
+	if m.ClientSecret == "" {
 		return ErrClientSecretMissing
 	}
-	if strings.TrimSpace(c.Scope) != "" && strings.TrimSpace(c.Audience) != "" {
+	if strings.TrimSpace(m.Scope) != "" && strings.TrimSpace(m.Audience) != "" {
 		return ErrScopeAudienceExclusive
 	}
 	return nil

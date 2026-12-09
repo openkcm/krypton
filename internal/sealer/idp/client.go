@@ -49,8 +49,8 @@ func NewClient(c Credentials) *Client {
 	return &Client{config: config}
 }
 
-func (c *Client) Token(ctx context.Context) (string, error) {
-	token, err := c.config.Token(context.WithValue(ctx, oauth2.HTTPClient, httpClient))
+func (m *Client) Token(ctx context.Context) (string, error) {
+	token, err := m.config.Token(context.WithValue(ctx, oauth2.HTTPClient, httpClient))
 	if err != nil {
 		return "", tokenError(err)
 	}
