@@ -22,6 +22,19 @@ var (
 // revision. A revision always belongs to a version.
 type Vault interface {
 	PrepareTenant(ctx context.Context, req PrepareTenantRequest) (*PrepareTenantResponse, error)
+	// TODO: Change import semantics to prevent concurrent materialization from
+	// replacing published key material. For the same tenant/key/version/revision:
+	//
+	//   Worker A                         Worker B
+	//   reads state: activating          reads state: activating
+	//   generates secret KA              generates secret KB
+	//   imports KA
+	//   marks version usable
+	//   applications encrypt using KA
+	//                                    imports KB, overwriting KA
+	//
+	// Ciphertext encrypted with KA is now unreadable. Rejecting B's later database
+	// update cannot undo the vault overwrite.
 	ImportSecret(ctx context.Context, req ImportSecretRequest) (*ImportSecretResponse, error)
 	ExportSecret(ctx context.Context, req ExportSecretRequest) (*ExportSecretResponse, error)
 	DestroySecret(ctx context.Context, req DestroySecretRequest) (*DestroySecretResponse, error)

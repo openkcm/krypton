@@ -1295,10 +1295,10 @@ func TestManagerExportSecret(t *testing.T) {
 		tests := []struct {
 			name                   string
 			keyVersion             int
-			wantOrderByCreatedDesc bool
+			wantOrderByVersionDesc bool
 		}{
-			{name: "empty version orders by created_at desc", keyVersion: 0, wantOrderByCreatedDesc: true},
-			{name: "explicit version does not order by created_at", keyVersion: 1, wantOrderByCreatedDesc: false},
+			{name: "empty version orders by version desc", keyVersion: 0, wantOrderByVersionDesc: true},
+			{name: "explicit version orders by revision desc", keyVersion: 1, wantOrderByVersionDesc: false},
 		}
 		for _, tc := range tests {
 			t.Run(tc.name, func(t *testing.T) {
@@ -1323,9 +1323,9 @@ func TestManagerExportSecret(t *testing.T) {
 				assert.Equal(t, tc.keyVersion, captured.Version)
 				assert.Equal(t, model.KeyVersionUsable, captured.ProcessingState)
 				wantOrder := []store.KeyVersionOrder{store.KeyVersionOrderRevisionDesc}
-				if tc.wantOrderByCreatedDesc {
+				if tc.wantOrderByVersionDesc {
 					wantOrder = []store.KeyVersionOrder{
-						store.KeyVersionOrderCreatedAtDesc,
+						store.KeyVersionOrderVersionDesc,
 						store.KeyVersionOrderRevisionDesc,
 					}
 				}
@@ -1518,7 +1518,7 @@ func TestManagerExportSecret(t *testing.T) {
 			ParentKeyID:      &es.rootKey.ID,
 			ParentKeyVersion: &rootVer,
 			LifeCycleState:   model.KeyLifeCycleActive,
-			ProcessingState:  model.KeyVersionReWrapping,
+			ProcessingState:  model.KeyVersionResealing,
 			CreatedAt:        kv2.CreatedAt + 1,
 			UpdatedAt:        kv2.CreatedAt + 1,
 		}
@@ -1530,6 +1530,39 @@ func TestManagerExportSecret(t *testing.T) {
 		// then
 		assert.Equal(t, es.exportSecretBytes(t, 2), latest)
 	})
+}
+
+func TestManagerCurrentVersionOrder(t *testing.T) {
+	es := setupExportStack(t)
+	rootVer := 1
+	kv2 := model.NewKeyVersion(es.tenantID, es.key.ID, 2, &es.rootKey.ID, &rootVer)
+	es.addKeyVersionWithSecret(t, kv2)
+	want := es.exportSecretBytes(t, 2)
+
+	// A later sealing revision of older material must not become current.
+	kv1 := kv2
+	kv1.Version, kv1.Revision = 1, 2
+	kv1.CreatedAt, kv1.UpdatedAt = kv2.CreatedAt+2, kv2.CreatedAt+2
+	es.addKeyVersionWithSecret(t, kv1)
+	assert.Equal(t, want, es.exportSecretBytes(t, 0))
+	assert.NotEqual(t, want, es.exportSecretBytes(t, 1))
+
+	// New material cannot become current before publication.
+	kv3 := kv2
+	kv3.Version = 3
+	kv3.ProcessingState = model.KeyVersionActivating
+	kv3.CreatedAt, kv3.UpdatedAt = kv2.CreatedAt+3, kv2.CreatedAt+3
+	_, err := es.kvStore.CreateKeyVersion(t.Context(), store.CreateKeyVersionQuery{KeyVersion: kv3})
+	require.NoError(t, err)
+	assert.Equal(t, want, es.exportSecretBytes(t, 0))
+
+	// Within the highest usable material version, select its highest usable revision.
+	kv2.Revision++
+	kv2.CreatedAt, kv2.UpdatedAt = kv2.CreatedAt+1, kv2.CreatedAt+1
+	es.addKeyVersionWithSecret(t, kv2)
+	latest := es.exportSecretBytes(t, 0)
+	assert.Equal(t, es.exportSecretBytes(t, 2), latest)
+	assert.NotEqual(t, want, latest)
 }
 
 func TestGenerateAndSealSecret(t *testing.T) {
@@ -1775,7 +1808,7 @@ func TestManagerResealSecret(t *testing.T) {
 				},
 			},
 			{
-				name: "new key version not re-wrapping",
+				name: "new key version not resealing",
 				mutate: func(req *keyprocessor.ResealSecretRequest) {
 					req.NewKeyVersion.ProcessingState = model.KeyVersionUsable
 				},
@@ -1919,7 +1952,7 @@ func newValidResealSecretRequest() keyprocessor.ResealSecretRequest {
 	newKV := oldKV
 	newKV.Revision++
 	newKV.ParentKeyVersion = &newParentVersion
-	newKV.ProcessingState = model.KeyVersionReWrapping
+	newKV.ProcessingState = model.KeyVersionResealing
 
 	return keyprocessor.ResealSecretRequest{
 		OldKeyVersion: oldKV,

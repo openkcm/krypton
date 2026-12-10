@@ -20,8 +20,8 @@ func TestIsKnownKeyVersionState(t *testing.T) {
 			ok:    true,
 		},
 		{
-			name:  "re-wrapping is known",
-			input: string(model.KeyVersionReWrapping),
+			name:  "resealing is known",
+			input: string(model.KeyVersionResealing),
 			ok:    true,
 		},
 		{

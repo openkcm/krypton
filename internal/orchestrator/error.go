@@ -58,31 +58,33 @@ func OrbitalComplete() *OrbitalOperatorError {
 	}
 }
 
-// Apply writes the task disposition to resp. It returns the underlying error
-// only for the Continue status (to propagate through transaction chains).
-// For Fail and Complete, the error is consumed and nil is returned.
-func (r *OrbitalOperatorError) Apply(resp *orbital.HandlerResponse) error {
+// Apply writes the task disposition to resp.
+func (r *OrbitalOperatorError) Apply(resp *orbital.HandlerResponse) {
 	switch r.status {
 	case orbitalStatusContinue:
 		resp.ContinueAndWaitFor(r.retryBackoff)
-		return r.err
 	case orbitalStatusFail:
 		errMsg := ""
 		if r.err != nil {
 			errMsg = r.err.Error()
 		}
 		resp.Fail(errMsg)
-		return nil
 	case orbitalStatusComplete:
 		resp.Complete()
-		return nil
 	default:
 		resp.ContinueAndWaitFor(RetryBackoff)
-		return fmt.Errorf("orbital: unknown status %q", r.status)
 	}
 }
 
 // Error implements [error].
 func (r *OrbitalOperatorError) Error() string {
 	return fmt.Sprintf("orbital response: status=%v, err=%v", r.status, r.err)
+}
+
+// checkRollback returns an error to trigger rollback, or nil to allow commit.
+func (r *OrbitalOperatorError) checkRollback() error {
+	if r == nil || r.status != orbitalStatusContinue {
+		return nil
+	}
+	return r.err
 }

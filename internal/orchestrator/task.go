@@ -16,10 +16,7 @@ import (
 	"github.com/openkcm/krypton/pkg/store"
 )
 
-// TaskHandler is a [OrbitalTaskHandler] that processes a single key within
-// a transaction: it validates the tenant and key, resolves key versions,
-// generates and seals secrets, upserts to remote agents, and marks the key
-// complete.
+// TaskHandler executes one transaction phase per invocation.
 type TaskHandler struct {
 	cfg        HandlerConfig
 	rootCfg    *config.RootConfig
@@ -61,31 +58,67 @@ func (m *TaskHandler) Handle(ctx context.Context, req orbital.HandlerRequest, re
 		return
 	}
 
-	err = store.ChainTransaction(ctx, m.transactor,
+	state, err := resp.WorkingState()
+	if err != nil {
+		resp.Fail(err.Error())
+		return
+	}
+
+	phase, err := m.cfg.resolvePhase(state)
+	if err != nil {
+		resp.Fail(err.Error())
+		return
+	}
+
+	if or := m.executePhase(ctx, kid, phase.current, state); or != nil {
+		or.Apply(resp)
+		return
+	}
+
+	if phase.isLast() {
+		resp.Complete()
+		return
+	}
+	state.Set("phase", phase.nextName)
+	resp.ContinueAndWaitFor(0)
+}
+
+func (m *TaskHandler) executePhase(ctx context.Context, kid KeyIdentifier, phase operatorPhase, state *orbital.WorkingState) *OrbitalOperatorError {
+	var or *OrbitalOperatorError
+	err := store.ChainTransaction(ctx, m.transactor,
 		ValidateTenantID(kid.TenantID),
 		EnsureKey(kid, func(key *model.Key) bool {
 			return key.LifeCycleState == m.cfg.toState &&
-				key.KeyProcessingState.Status == model.KeyProcessingPending
+				key.KeyProcessingState.Status == m.cfg.toStatus
 		}),
 		func(ctx context.Context, stores store.Stores) error {
-			o := NewKeyOperator(
-				KeyOperatorConfig{
-					Manager:    m.manager,
-					RootConfig: m.rootCfg,
-					Registry:   m.registry,
-					Stores:     stores,
-					KID:        &kid,
-				})
-			return o.Execute(ctx, m.cfg.operatorPipeline, resp)
+			op := NewKeyOperator(KeyOperatorConfig{
+				Manager:    m.manager,
+				RootConfig: m.rootCfg,
+				Registry:   m.registry,
+				Stores:     stores,
+				KID:        &kid,
+			})
+			or = op.Execute(ctx, phase.pipeline)
+			return or.checkRollback()
 		},
 	)
 	if err != nil {
-		if r, ok := errors.AsType[*OrbitalOperatorError](err); ok {
-			// not checking the error here because we want to propagate the error to orbital for retry
-			_ = r.Apply(resp)
-			return
+		state.DiscardChanges()
+
+		if or, ok := errors.AsType[*OrbitalOperatorError](err); ok {
+			return or
 		}
-		slog.Error("task failed", "handler", m.cfg.handlerType, "error", err, "key_id", kid.ID, "tenant_id", kid.TenantID)
-		resp.ContinueAndWaitFor(RetryBackoff)
+
+		slog.Error("phase transaction failed",
+			"handler", m.cfg.handlerType,
+			"phase", phase.name,
+			"key_id", kid.ID,
+			"tenant_id", kid.TenantID,
+			"error", err,
+		)
+		return OrbitalContinue(err)
 	}
+
+	return or
 }

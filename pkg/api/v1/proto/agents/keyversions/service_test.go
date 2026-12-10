@@ -165,7 +165,7 @@ func TestUpsertKeyVersion(t *testing.T) {
 		key := createKey(t, setup.keyStore, tenant.ID, model.KeyLifeCycleActive)
 		seeded := createKeyVersion(t, setup.kvStore, tenant.ID, key.ID)
 		req := validUpsertKeyVersionRequest(tenant.ID, key.ID)
-		req.ProcessingState = string(model.KeyVersionReWrapping)
+		req.ProcessingState = string(model.KeyVersionResealing)
 
 		// when
 		resp, err := setup.cli.UpsertKeyVersion(ctx, req)
@@ -190,7 +190,7 @@ func TestUpsertKeyVersion(t *testing.T) {
 		assert.Equal(t, seeded.ParentKeyID, kv.ParentKeyID)
 		assert.Equal(t, seeded.ParentKeyVersion, kv.ParentKeyVersion)
 		assert.Equal(t, seeded.CreatedAt, kv.CreatedAt)
-		assert.Equal(t, model.KeyVersionReWrapping, kv.ProcessingState)
+		assert.Equal(t, model.KeyVersionResealing, kv.ProcessingState)
 		assert.Equal(t, model.KeyLifeCycleActive, kv.LifeCycleState)
 		assert.GreaterOrEqual(t, kv.UpdatedAt, seeded.UpdatedAt)
 	})
@@ -367,7 +367,7 @@ func TestUpsertKeyVersion(t *testing.T) {
 		updateReq := validUpsertKeyVersionRequest(tenant.ID, key1.ID)
 		updateReq.ParentId = key0.ID
 		updateReq.ParentVersion = 1
-		updateReq.ProcessingState = string(model.KeyVersionReWrapping)
+		updateReq.ProcessingState = string(model.KeyVersionResealing)
 
 		// when
 		_, err = setup.cli.UpsertKeyVersion(ctx, updateReq)
@@ -382,7 +382,7 @@ func TestUpsertKeyVersion(t *testing.T) {
 			Revision: int(updateReq.GetRevision()),
 		})
 		require.NoError(t, err)
-		assert.Equal(t, model.KeyVersionReWrapping, result.KeyVersion.ProcessingState)
+		assert.Equal(t, model.KeyVersionResealing, result.KeyVersion.ProcessingState)
 		assert.Equal(t, model.KeyLifeCycleActive, result.KeyVersion.LifeCycleState)
 
 		// revert processing state to usable so ExportSecret can resolve the key version
@@ -391,7 +391,7 @@ func TestUpsertKeyVersion(t *testing.T) {
 			KeyID:               key1.ID,
 			Version:             int(updateReq.GetVersion()),
 			Revision:            int(updateReq.GetRevision()),
-			FromProcessingState: []model.KeyVersionProcessingState{model.KeyVersionReWrapping},
+			FromProcessingState: []model.KeyVersionProcessingState{model.KeyVersionResealing},
 			ToProcessingState:   model.KeyVersionUsable,
 			FromLifeCycleState:  []model.KeyLifeCycleState{model.KeyLifeCycleActive},
 			ToLifeCycleState:    model.KeyLifeCycleActive,

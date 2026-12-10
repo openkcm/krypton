@@ -32,16 +32,17 @@ type KeyProcessingStatus string
 
 const (
 	KeyProcessingPending   KeyProcessingStatus = "pending"
+	KeyProcessingRotating  KeyProcessingStatus = "rotating"
 	KeyProcessingCompleted KeyProcessingStatus = "completed"
 	KeyProcessingFailed    KeyProcessingStatus = "failed"
 	// TODO: needs to remove this InProgress status, this needs to changed for the announce-key
-
 	KeyProcessingInProgress KeyProcessingStatus = "in-progress"
 )
 
 var allKeyStatus = map[KeyProcessingStatus]struct{}{
 	KeyProcessingPending:    {},
 	KeyProcessingInProgress: {},
+	KeyProcessingRotating:   {},
 	KeyProcessingCompleted:  {},
 	KeyProcessingFailed:     {},
 }
@@ -49,6 +50,7 @@ var allKeyStatus = map[KeyProcessingStatus]struct{}{
 func AllProcessingStates() []KeyProcessingStatus {
 	return []KeyProcessingStatus{
 		KeyProcessingCompleted,
+		KeyProcessingRotating,
 		KeyProcessingPending,
 		KeyProcessingFailed,
 	}

@@ -28,6 +28,7 @@ func TestOrbitalFail(t *testing.T) {
 	// then
 	resp := applyResponse(t, subj)
 	assert.Equal(t, string(orbital.TaskStatusFailed), resp.Status)
+	assert.Equal(t, assert.AnError.Error(), resp.ErrorMessage)
 	assert.Zero(t, resp.ReconcileAfterSec)
 }
 
@@ -42,24 +43,31 @@ func TestOrbitalComplete(t *testing.T) {
 	assert.Zero(t, resp.ReconcileAfterSec)
 }
 
-func TestApply(t *testing.T) {
+func TestCheckRollback(t *testing.T) {
 	tts := []struct {
 		name string
 		subj *orchestrator.OrbitalOperatorError
 		exp  error
 	}{
 		{
-			name: "continue",
+			name: "successful phase commits",
+		},
+		{
+			name: "intermediate progress commits",
+			subj: orchestrator.OrbitalContinue(nil),
+		},
+		{
+			name: "failed attempt rolls back",
 			subj: orchestrator.OrbitalContinue(assert.AnError),
 			exp:  assert.AnError,
 		},
 		{
-			name: "failed",
+			name: "failed state commits",
 			subj: orchestrator.OrbitalFail(assert.AnError),
 			exp:  nil,
 		},
 		{
-			name: "complete",
+			name: "completion commits",
 			subj: orchestrator.OrbitalComplete(),
 			exp:  nil,
 		},
@@ -67,7 +75,7 @@ func TestApply(t *testing.T) {
 	for _, tt := range tts {
 		t.Run(tt.name, func(t *testing.T) {
 			// when
-			actErr := tt.subj.Apply(&orbital.HandlerResponse{})
+			actErr := tt.subj.CheckRollback()
 
 			// then
 			assert.ErrorIs(t, actErr, tt.exp)
@@ -86,16 +94,5 @@ func TestApplyDefault(t *testing.T) {
 		// then
 		assert.Equal(t, string(orbital.TaskStatusProcessing), resp.Status)
 		assert.Positive(t, resp.ReconcileAfterSec)
-	})
-
-	t.Run("unknown status should return error", func(t *testing.T) {
-		// given
-		subj := &orchestrator.OrbitalOperatorError{}
-
-		// when
-		err := subj.Apply(&orbital.HandlerResponse{})
-
-		// then
-		assert.Error(t, err)
 	})
 }

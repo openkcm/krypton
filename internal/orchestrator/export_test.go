@@ -20,6 +20,7 @@ var (
 	BuildGroupHandlerMap    = buildGroupHandlerMap
 	NewTaskDispatch         = buildTaskDispatch
 	JobHandlerNotFoundError = jobHandlerNotFoundError
+	CurrentKeyVersion       = currentKeyVersion
 )
 
 // OperatorStepFunc is an exported alias for operatorStepFunc.
@@ -27,6 +28,10 @@ type OperatorStepFunc = operatorStepFunc
 
 // OperatorPipelineFunc is an exported alias for operatorPipelineFunc.
 type OperatorPipelineFunc = operatorPipelineFunc
+
+func (m *OrbitalOperatorError) CheckRollback() error {
+	return m.checkRollback()
+}
 
 func (o *Orchestrator) OrbitalManager() *orbital.Manager {
 	return o.orbitalManager

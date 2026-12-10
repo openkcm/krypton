@@ -7,6 +7,7 @@ import (
 	"testing"
 	"uuid"
 
+	"github.com/openkcm/orbital"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -29,6 +30,7 @@ func Test_CommonHandlerSubtests(
 		handlerCfg orchestrator.HandlerConfig
 	}{
 		{name: "activate", handlerCfg: orchestrator.ActivateHandlerConfig()},
+		{name: "resume", handlerCfg: orchestrator.ResumeHandlerConfig()},
 		{name: "suspend", handlerCfg: orchestrator.SuspendHandlerConfig()},
 		{name: "compromise", handlerCfg: orchestrator.CompromiseHandlerConfig()},
 		{name: "deactivate", handlerCfg: orchestrator.DeactivateHandlerConfig()},
@@ -223,6 +225,61 @@ func TestActivate_Handler(t *testing.T) {
 	cfg := orchestrator.ActivateHandlerConfig()
 	subj := env.handler(t, cfg)
 
+	t.Run("should resume an existing activating version", func(t *testing.T) {
+		env, pc := newPublicationEnv(t)
+		key := createKeyWithState(t, env.rootKs, env.tenant.ID, pc.key1.ID, rootName, model.KeyLifeCycleActive)
+		target := createActivatingVersion(t, env.rootKvs, key)
+
+		resp := runTask(t, env.handler(t, cfg), taskDataForKey(t, key))
+
+		assertTaskDone(t, resp)
+		assertKeyState(t, env.rootKs, key, model.KeyProcessingCompleted, model.KeyLifeCycleActive)
+		got := assertKeyVersionCreated(t, env.rootKvs, key.TenantID, key.ID)
+		assert.Equal(t, target.Version, got.Version)
+		assert.Equal(t, target.Revision, got.Revision)
+	})
+
+	t.Run("should reuse the usable version when provision is replayed", func(t *testing.T) {
+		env, pc := newPublicationEnv(t)
+		key := createKeyWithState(t, env.rootKs, env.tenant.ID, pc.key1.ID, rootName, model.KeyLifeCycleActive)
+		subj := env.handler(t, cfg)
+		req := newTaskRequest(t, key)
+		replay := req
+		runTaskPhase(t, subj, &req) // Provision the target version, then lose the response.
+		want := material(t, env.mgr, key, 1)
+
+		runTaskPhase(t, subj, &replay)
+
+		assert.JSONEq(t, `{"phase":"reconcile"}`, string(replay.WorkingState))
+		assert.JSONEq(t, string(req.WorkingState), string(replay.WorkingState))
+		assert.Equal(t, model.KeyVersionUsable, getKeyVersion(t, env.rootKvs, key, 1, 1).ProcessingState)
+		assert.Equal(t, want, material(t, env.mgr, key, 1))
+		runTaskToCompletion(t, subj, &replay)
+		assertVersionCount(t, env.rootKvs, key, 1)
+		assertKeyState(t, env.rootKs, key, model.KeyProcessingCompleted, model.KeyLifeCycleActive)
+	})
+
+	t.Run("should reconcile a version created before parent rotation", func(t *testing.T) {
+		env, pc := newPublicationEnv(t)
+		key := createKeyWithState(t, env.rootKs, env.tenant.ID, pc.key1.ID, rootName, model.KeyLifeCycleActive)
+		createActivatingVersion(t, env.rootKvs, key) // Left behind under parent version 1.
+		subj := env.handler(t, cfg)
+		req := newTaskRequest(t, key)
+		rotate, parentReq := beginRotation(t, env, pc.key1)
+		runTaskToCompletion(t, rotate, &parentReq) // Complete parent rotation before child provisioning.
+		runTaskPhase(t, subj, &req)                // Provision the child under parent version 1.
+		want := material(t, env.mgr, key, 1)
+		assertKeyState(t, env.rootKs, key, model.KeyProcessingPending, model.KeyLifeCycleActive)
+
+		runTaskToCompletion(t, subj, &req)
+
+		kv := getKeyVersion(t, env.rootKvs, key, 1, 2)
+		assert.Equal(t, model.KeyVersionUsable, kv.ProcessingState)
+		assert.Equal(t, new(pc.kv1.Version+1), kv.ParentKeyVersion)
+		assert.Equal(t, want, material(t, env.mgr, key, 1))
+		assertKeyState(t, env.rootKs, key, model.KeyProcessingCompleted, model.KeyLifeCycleActive)
+	})
+
 	// ---- upsertAndResolveKeyVersion ----
 
 	t.Run("should fail if parent key version is not found", func(t *testing.T) {
@@ -353,7 +410,7 @@ func TestActivate_Handler(t *testing.T) {
 		assert.Equal(t, pc.kv0.Version, *kv.ParentKeyVersion)
 	})
 
-	t.Run("should activate non-root key and update existing key version", func(t *testing.T) {
+	t.Run("should reactivate an existing usable key version", func(t *testing.T) {
 		pc := createParentChain(t, env.rootMgr, env.rootKs, env.rootKvs, env.tenant.ID, rootName)
 		key1 := createKey(t, env.rootKs, model.Key{
 			TenantID:           env.tenant.ID,
@@ -374,9 +431,18 @@ func TestActivate_Handler(t *testing.T) {
 		resp := runTask(t, subj, taskDataForKey(t, key1))
 
 		assertTaskDone(t, resp)
-		kv := assertKeyVersionCreated(t, env.rootKvs, key1.TenantID, key1.ID)
+		assertKeyState(t, env.rootKs, key1, model.KeyProcessingCompleted, model.KeyLifeCycleActive)
+		versions, err := env.rootKvs.ListKeyVersions(t.Context(), store.ListKeyVersionsQuery{
+			TenantID: key1.TenantID, KeyID: key1.ID,
+		})
+		require.NoError(t, err)
+		require.Len(t, versions.KeyVersions, 1)
+		kv := versions.KeyVersions[0]
 		assert.Equal(t, kv1.Version, kv.Version)
+		assert.Equal(t, kv1.Revision, kv.Revision)
 		assert.Equal(t, pc.kv0.Version, *kv.ParentKeyVersion)
+		assert.Equal(t, model.KeyVersionUsable, kv.ProcessingState)
+		assert.Equal(t, model.KeyLifeCycleActive, kv.LifeCycleState)
 	})
 
 	// ---- happy path: remote-managed key with RPC sealer ----
@@ -419,7 +485,7 @@ func TestActivate_Handler(t *testing.T) {
 		createKeyVersion(t, agentStores.kvStore, key2.TenantID, key2.ID, 1,
 			&pc.key1.ID, &pc.kv1.Version,
 			func(kv *model.KeyVersion) {
-				kv.ProcessingState = model.KeyVersionReWrapping
+				kv.ProcessingState = model.KeyVersionResealing
 				kv.LifeCycleState = model.KeyLifeCycleSuspended
 			},
 		)
@@ -545,6 +611,180 @@ func TestCommon_Handlers(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
+// Rotation handler
+// ---------------------------------------------------------------------------
+
+func TestRotate_Handler(t *testing.T) {
+	t.Run("should provision the next key version", func(t *testing.T) {
+		env, pc := newPublicationEnv(t)
+		subj, req := beginRotation(t, env, pc.key1)
+		want := material(t, env.mgr, pc.key1, pc.kv1.Version)
+
+		runTaskToCompletion(t, subj, &req)
+
+		kv := getKeyVersion(t, env.rootKvs, pc.key1, pc.kv1.Version+1, 1)
+		assert.Equal(t, model.KeyVersionUsable, kv.ProcessingState)
+		assert.NotEqual(t, want, material(t, env.mgr, pc.key1, kv.Version))
+		assert.Equal(t, want, material(t, env.mgr, pc.key1, pc.kv1.Version))
+		assertVersionCount(t, env.rootKvs, pc.key1, 2)
+		assertKeyState(t, env.rootKs, pc.key1, model.KeyProcessingCompleted, model.KeyLifeCycleActive)
+	})
+
+	// Accepted trade-off: a replay after a lost response bumps one extra version.
+	t.Run("should bump again when a committed provision phase is replayed", func(t *testing.T) {
+		env, pc := newPublicationEnv(t)
+		subj, req := beginRotation(t, env, pc.key1)
+		replay := req
+		runTaskPhase(t, subj, &req)
+		want := material(t, env.mgr, pc.key1, pc.kv1.Version+1)
+
+		runTaskPhase(t, subj, &replay)
+
+		assert.Equal(t, model.KeyVersionUsable, getKeyVersion(t, env.rootKvs, pc.key1, pc.kv1.Version+2, 1).ProcessingState)
+		assert.Equal(t, want, material(t, env.mgr, pc.key1, pc.kv1.Version+1))
+		runTaskToCompletion(t, subj, &replay)
+		assertVersionCount(t, env.rootKvs, pc.key1, 3)
+		assertKeyState(t, env.rootKs, pc.key1, model.KeyProcessingCompleted, model.KeyLifeCycleActive)
+	})
+
+	for _, lifecycle := range []model.KeyLifeCycleState{model.KeyLifeCycleActive, model.KeyLifeCycleSuspended} {
+		t.Run("should reseal retained versions of "+string(lifecycle)+" child", func(t *testing.T) {
+			env, pc := newPublicationEnv(t)
+			child := createKeyWithState(t, env.rootKs, env.tenant.ID, pc.key1.ID, rootName, model.KeyLifeCycleActive)
+			createMaterialVersion(t, env, child, 1, pc.kv1)
+			createMaterialVersion(t, env, child, 2, pc.kv1)
+			want := [][]byte{material(t, env.mgr, child, 1), material(t, env.mgr, child, 2)}
+			require.NoError(t, env.rootKs.UpdateKeyStates(t.Context(), store.UpdateKeyStatesQuery{
+				ID: child.ID, TenantID: child.TenantID,
+				FromState: []model.KeyLifeCycleState{model.KeyLifeCycleActive}, ToState: lifecycle,
+				FromStatus: []model.KeyProcessingStatus{model.KeyProcessingPending}, ToStatus: model.KeyProcessingCompleted,
+			}))
+			subj, req := beginRotation(t, env, pc.key1)
+
+			runTaskToCompletion(t, subj, &req)
+
+			for _, version := range []int{1, 2} {
+				kv := getKeyVersion(t, env.rootKvs, child, version, 2)
+				assert.Equal(t, new(pc.kv1.Version+1), kv.ParentKeyVersion)
+				assert.Equal(t, lifecycle, kv.LifeCycleState)
+				assert.Equal(t, model.KeyVersionUsable, kv.ProcessingState)
+			}
+			assertKeyState(t, env.rootKs, child, model.KeyProcessingCompleted, lifecycle)
+			// Resume must retain both material versions and their sealing revisions.
+			require.NoError(t, env.rootKs.UpdateKeyStates(t.Context(), store.UpdateKeyStatesQuery{
+				ID: child.ID, TenantID: child.TenantID,
+				FromState: []model.KeyLifeCycleState{lifecycle}, ToState: model.KeyLifeCycleActive,
+				FromStatus: []model.KeyProcessingStatus{model.KeyProcessingCompleted}, ToStatus: model.KeyProcessingPending,
+			}))
+			resume := env.handler(t, orchestrator.ResumeHandlerConfig())
+			assertTaskDone(t, runTask(t, resume, taskDataForKey(t, child)))
+			assertVersionCount(t, env.rootKvs, child, 4)
+			assertKeyState(t, env.rootKs, child, model.KeyProcessingCompleted, model.KeyLifeCycleActive)
+			assert.Equal(t, want[0], material(t, env.mgr, child, 1))
+			assert.Equal(t, want[1], material(t, env.mgr, child, 2))
+		})
+	}
+
+	t.Run("should finish an older resealing plan when the parent rotates again", func(t *testing.T) {
+		env, pc := newPublicationEnv(t)
+		child := createKeyWithState(t, env.rootKs, env.tenant.ID, pc.key1.ID, rootName, model.KeyLifeCycleActive)
+		createActivatingVersion(t, env.rootKvs, child) // Left behind under parent version 1.
+		activate := env.handler(t, orchestrator.ActivateHandlerConfig())
+		childReq := newTaskRequest(t, child)
+		rotate, req := beginRotation(t, env, pc.key1)
+		runTaskToCompletion(t, rotate, &req) // Complete rotation to parent version 2.
+		runTaskPhase(t, activate, &childReq) // Provision the child under parent version 1.
+		want := material(t, env.mgr, child, 1)
+		runTaskPhase(t, activate, &childReq) // Create the resealing plan targeting parent version 2.
+
+		rotate, req = beginRotation(t, env, pc.key1)
+		runTaskToCompletion(t, rotate, &req) // Provision parent version 3 and reconcile both child revisions.
+		runTaskToCompletion(t, activate, &childReq)
+
+		kv, err := orchestrator.CurrentKeyVersion(t.Context(), env.rootKvs, child.TenantID, child.ID)
+		require.NoError(t, err)
+		assert.Equal(t, new(pc.kv1.Version+2), kv.ParentKeyVersion)
+		assert.Equal(t, want, material(t, env.mgr, child, 1))
+		assertKeyState(t, env.rootKs, child, model.KeyProcessingCompleted, model.KeyLifeCycleActive)
+	})
+
+	t.Run("should retry remote resealing without regenerating child material", func(t *testing.T) {
+		env, pc := newPublicationEnv(t)
+		agent, remote := startRemoteAgent(t, env, rootName)
+		seedAgentTenant(t, agent.db, env.tenant.ID)
+		registry := newRegistry(t, "agent-1", agent)
+		child := createKeyWithState(t, env.rootKs, env.tenant.ID, pc.key1.ID, "agent-1", model.KeyLifeCycleActive)
+		activate := env.handlerWith(orchestrator.ActivateHandlerConfig(), nil, registry, nil)
+		assertTaskDone(t, runTask(t, activate, taskDataForKey(t, child)))
+		want := material(t, remote.manager, child, 1)
+		_, req := beginRotation(t, env, pc.key1)
+		subj := env.handlerWith(orchestrator.RotateHandlerConfig(), nil, registry, nil)
+		runTaskPhase(t, subj, &req) // Provision the target version.
+		runTaskPhase(t, subj, &req) // Create the child resealing plan.
+
+		resp := runTaskPhase(t, subj, &req)
+
+		assertTaskRetry(t, resp)
+		assertKeyState(t, env.rootKs, pc.key1, model.KeyProcessingRotating, model.KeyLifeCycleActive)
+		assertVersionCount(t, agent.kvStore, child, 1)
+		assert.Equal(t, want, material(t, remote.manager, child, 1))
+	})
+}
+
+func TestTaskCheckpointRollback(t *testing.T) {
+	for _, cfg := range []orchestrator.HandlerConfig{
+		orchestrator.ActivateHandlerConfig(), orchestrator.SuspendHandlerConfig(),
+	} {
+		t.Run("should preserve working state for "+orchestrator.HandlerType(cfg), func(t *testing.T) {
+			env, pc := newPublicationEnv(t)
+			key := createKey(t, env.rootKs, model.Key{
+				TenantID: env.tenant.ID, Kind: "K1", ParentID: &pc.key0.ID, ManagedBy: rootName,
+				LifeCycleState:     orchestrator.ToHandlerState(cfg),
+				KeyProcessingState: model.KeyProcessingState{Status: model.KeyProcessingPending},
+			})
+			req := newTaskRequest(t, key)
+			req.WorkingState = []byte(`{"memo":"keep"}`)
+			subj := env.handlerWith(cfg, rollbackPhase{storesql.NewTransactor(env.rootDB)}, nil, nil)
+
+			resp := orbital.ExecuteHandler(t.Context(), subj.Handle, req)
+
+			assertTaskRetry(t, resp)
+			assert.Equal(t, req.WorkingState, resp.WorkingState)
+			assertKeyState(t, env.rootKs, key, model.KeyProcessingPending, key.LifeCycleState)
+			runTaskToCompletion(t, env.handler(t, cfg), &req)
+			var state map[string]any
+			require.NoError(t, json.Unmarshal(req.WorkingState, &state))
+			assert.Equal(t, "keep", state["memo"])
+			assertKeyState(t, env.rootKs, key, model.KeyProcessingCompleted, key.LifeCycleState)
+		})
+	}
+
+	t.Run("should reuse remote material after root rollback", func(t *testing.T) {
+		env, pc := newPublicationEnv(t)
+		agent, remote := startRemoteAgent(t, env, rootName)
+		seedAgentTenant(t, agent.db, env.tenant.ID)
+		registry := newRegistry(t, "agent-1", agent)
+		key := createKeyWithState(t, env.rootKs, env.tenant.ID, pc.key1.ID, "agent-1", model.KeyLifeCycleActive)
+		cfg := orchestrator.ActivateHandlerConfig()
+		subj := env.handlerWith(cfg, nil, registry, nil)
+		req := newTaskRequest(t, key)
+		broken := env.handlerWith(cfg, rollbackPhase{storesql.NewTransactor(env.rootDB)}, registry, nil)
+
+		resp := runTaskPhase(t, broken, &req) // The agent write survives the root rollback.
+
+		assertTaskRetry(t, resp)
+		assertVersionCount(t, env.rootKvs, key, 0)
+		assert.Equal(t, model.KeyVersionUsable, getKeyVersion(t, agent.kvStore, key, 1, 1).ProcessingState)
+		want := material(t, remote.manager, key, 1)
+		runTaskToCompletion(t, subj, &req)
+		assert.Equal(t, want, material(t, remote.manager, key, 1))
+		assertVersionCount(t, env.rootKvs, key, 1)
+		assertVersionCount(t, agent.kvStore, key, 1)
+		assertKeyState(t, env.rootKs, key, model.KeyProcessingCompleted, model.KeyLifeCycleActive)
+	})
+}
+
+// ---------------------------------------------------------------------------
 // Shared test environment
 // ---------------------------------------------------------------------------
 
@@ -569,6 +809,7 @@ type taskTestEnv struct {
 type agentStores struct {
 	keyStore store.Key
 	kvStore  store.KeyVersion
+	manager  *keyprocessor.Manager
 }
 
 func newTaskTestEnv(t *testing.T) *taskTestEnv {
@@ -673,7 +914,7 @@ func startRemoteAgent(t *testing.T, env *taskTestEnv, rootSealerName string) (*a
 	require.NoError(t, err)
 
 	srv := startAgentServerFromDB(t, agentDB, agentMgr, nil)
-	return srv, agentStores{keyStore: agentKeyStore, kvStore: agentKVStore}
+	return srv, agentStores{keyStore: agentKeyStore, kvStore: agentKVStore, manager: agentMgr}
 }
 
 // ---------------------------------------------------------------------------

@@ -11,18 +11,18 @@ type KeyVersionProcessingState string
 
 const (
 	KeyVersionUsable     KeyVersionProcessingState = "usable"
-	KeyVersionReWrapping KeyVersionProcessingState = "re-wrapping"
+	KeyVersionResealing  KeyVersionProcessingState = "resealing"
 	KeyVersionActivating KeyVersionProcessingState = "activating"
 )
 
 var allKeyVersionStates = map[KeyVersionProcessingState]struct{}{
 	KeyVersionUsable:     {},
-	KeyVersionReWrapping: {},
+	KeyVersionResealing:  {},
 	KeyVersionActivating: {},
 }
 
 // KeyVersion tracks both the version (which key material is used) and the
-// revision (which wrapping of that material is current). A KeyVersion is
+// revision (which sealed representation of that material is current). A KeyVersion is
 // uniquely identified by the composite key (TenantID, KeyID, Version, Revision).
 type KeyVersion struct {
 	TenantID         string                    `json:"tenant_id"`

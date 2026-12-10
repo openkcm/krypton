@@ -27,6 +27,7 @@ linters:
     - gochecknoinits
     - gocognit
     - gocritic
+    - godoclint
     - godot
     - godox
     - gosec

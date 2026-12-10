@@ -792,6 +792,70 @@ func TestApplyKeyAction_CascadingMultiLayerAllIncluded(t *testing.T) {
 	})
 }
 
+func TestApplyKeyAction_Rotation(t *testing.T) {
+	db := newRootDB(t)
+	tenant := createTenant(t, db)
+	ks := storesql.NewKeyStore(db)
+
+	for _, cascading := range []bool{false, true} {
+		name := "non-cascading"
+		if cascading {
+			name = "cascading"
+		}
+		t.Run(name, func(t *testing.T) {
+			root := seedKey(t, ks, tenant.ID, uuid.New().String(), "K0", nil,
+				model.KeyLifeCycleActive, model.KeyProcessingCompleted)
+			child := seedKey(t, ks, tenant.ID, uuid.New().String(), "K1", &root.ID,
+				model.KeyLifeCycleActive, model.KeyProcessingCompleted)
+			suspended := seedKey(t, ks, tenant.ID, uuid.New().String(), "K1", &root.ID,
+				model.KeyLifeCycleSuspended, model.KeyProcessingCompleted)
+			excluded := seedKey(t, ks, tenant.ID, uuid.New().String(), "K2", &suspended.ID,
+				model.KeyLifeCycleActive, model.KeyProcessingCompleted)
+			pending := seedKey(t, ks, tenant.ID, uuid.New().String(), "K1", &root.ID,
+				model.KeyLifeCycleActive, model.KeyProcessingPending)
+
+			action := orchestrator.ApplyKeyActionRequest{
+				TenantID: tenant.ID,
+				KeyID:    root.ID,
+				KeyFilters: []orchestrator.KeyFilter{{
+					LifeCycleState: model.KeyLifeCycleActive,
+					Status:         []model.KeyProcessingStatus{model.KeyProcessingCompleted},
+				}},
+				Cascading:     cascading,
+				HandlerConfig: orchestrator.RotateHandlerConfig(),
+			}
+			group, err := orchestrator.ApplyKeyAction(t.Context(), store.Stores{Keys: ks}, &stubPreparer{}, action)
+			require.NoError(t, err)
+			assert.Equal(t, orchestrator.RotateKey, group.Type)
+			wantJobs := 1
+			if cascading {
+				wantJobs = 2
+			}
+			require.Len(t, group.Jobs, wantJobs)
+			assertJobDataContainsKeys(t, group.Jobs[0].Data, root.ID)
+			assertKeyState(t, ks, root, model.KeyProcessingRotating, model.KeyLifeCycleActive)
+			if cascading {
+				assertJobDataContainsKeys(t, group.Jobs[1].Data, child.ID)
+				assertKeyState(t, ks, child, model.KeyProcessingRotating, model.KeyLifeCycleActive)
+			} else {
+				assertKeyState(t, ks, child, model.KeyProcessingCompleted, model.KeyLifeCycleActive)
+			}
+			for _, job := range group.Jobs {
+				assert.Equal(t, orchestrator.RotateKey, job.Type)
+				assertJobDataTenantID(t, job.Data, tenant.ID)
+			}
+			for _, key := range []model.Key{suspended, excluded, pending} {
+				assertKeyState(t, ks, key, key.KeyProcessingState.Status, key.LifeCycleState)
+			}
+
+			// A claimed key cannot be scheduled for a second rotation.
+			group, err = orchestrator.ApplyKeyAction(t.Context(), store.Stores{Keys: ks}, &stubPreparer{}, action)
+			assert.ErrorIs(t, err, orchestrator.ErrNoKeysFound)
+			assert.Empty(t, group)
+		})
+	}
+}
+
 // stubPreparer is a no-op JobGroupPreparer that returns the group as-is.
 type stubPreparer struct{}
 

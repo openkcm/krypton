@@ -354,13 +354,12 @@ func resolveLocalParent(ctx context.Context, cfg ManagerConfig, mgr *Manager, ki
 }
 
 // resolveUsableKeyVersion returns the highest usable revision of version, or
-// the most recently created usable version when version is empty. Rotation
-// work must replace the latter with an explicit current-version marker.
+// of the highest usable material version when version is zero.
 func (m *Manager) resolveUsableKeyVersion(ctx context.Context, tenantID, keyID string, version int) (model.KeyVersion, error) {
 	orderBy := []store.KeyVersionOrder{store.KeyVersionOrderRevisionDesc}
 	if version == 0 {
 		orderBy = []store.KeyVersionOrder{
-			store.KeyVersionOrderCreatedAtDesc,
+			store.KeyVersionOrderVersionDesc,
 			store.KeyVersionOrderRevisionDesc,
 		}
 	}
@@ -395,8 +394,8 @@ func validateResealRequest(req ResealSecretRequest) error {
 	if o.ParentKeyVersion == nil || n.ParentKeyVersion == nil || *n.ParentKeyVersion <= *o.ParentKeyVersion {
 		return fmt.Errorf("%w: new parent key version must be newer than old parent key version", ErrInvalidResealRequest)
 	}
-	if o.ProcessingState != model.KeyVersionUsable || n.ProcessingState != model.KeyVersionReWrapping {
-		return fmt.Errorf("%w: old must be usable and new must be re-wrapping", ErrInvalidResealRequest)
+	if o.ProcessingState != model.KeyVersionUsable || n.ProcessingState != model.KeyVersionResealing {
+		return fmt.Errorf("%w: old must be usable and new must be resealing", ErrInvalidResealRequest)
 	}
 	return nil
 }
