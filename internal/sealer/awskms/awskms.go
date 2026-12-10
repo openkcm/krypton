@@ -19,17 +19,16 @@ const (
 var externalIDPattern = regexp.MustCompile(`^[\w+=,.@:/-]+$`)
 
 var (
-	ErrRegionMissing            = errors.New("region is missing")
-	ErrStaticCredentialsMissing = errors.New("static credentials are missing")
-	ErrAccessKeyIDMissing       = errors.New("access key ID is missing")
-	ErrSecretAccessKeyMissing   = errors.New("secret access key is missing")
-	ErrRoleARNMissing           = errors.New("role ARN is missing")
-	ErrExternalIDInvalid        = errors.New("external ID must be 2-1224 characters of letters, digits and _+=,.@:/-")
-	ErrKeyARNMissing            = errors.New("provider key ARN is missing")
-	ErrEncrypt                  = errors.New("aws kms encrypt failed")
-	ErrDecrypt                  = errors.New("aws kms decrypt failed")
-	ErrResultMissing            = errors.New("aws kms result missing from secure memory")
-	ErrEndpointURLInvalid       = errors.New("endpoint URL must be an absolute https URL")
+	ErrRegionMissing       = errors.New("region is missing")
+	ErrRoleARNMissing      = errors.New("role ARN is missing")
+	ErrExternalIDInvalid   = errors.New("external ID must be 2-1224 characters of letters, digits and _+=,.@:/-")
+	ErrKeyARNMissing       = errors.New("provider key ARN is missing")
+	ErrEncrypt             = errors.New("aws kms encrypt failed")
+	ErrDecrypt             = errors.New("aws kms decrypt failed")
+	ErrResultMissing       = errors.New("aws kms result missing from secure memory")
+	ErrEndpointURLInvalid  = errors.New("endpoint URL must be an absolute https URL")
+	ErrNoAuthMethod        = errors.New("no authentication method is set")
+	ErrMultipleAuthMethods = errors.New("only one authentication method may be set")
 )
 
 type Config struct {
@@ -58,35 +57,16 @@ func httpsURL(raw string) bool {
 }
 
 type Auth struct {
-	RoleARN    string             `yaml:"role_arn"`
-	ExternalID string             `yaml:"external_id"`
-	Static     *StaticCredentials `yaml:"static"`
-}
-
-type StaticCredentials struct {
-	AccessKeyID     string `yaml:"access_key_id"`
-	SecretAccessKey string `yaml:"secret_access_key"`
+	RoleARN     string                  `yaml:"role_arn"`
+	Static      *StaticCredentials      `yaml:"static"`
+	WebIdentity *WebIdentityCredentials `yaml:"web_identity"`
 }
 
 var _ sealer.SealerAuth = (*Auth)(nil)
 
-func (a *Auth) ValidateSealerAuth() error {
-	if a == nil || a.Static == nil {
-		return ErrStaticCredentialsMissing
-	}
-	if a.Static.AccessKeyID == "" {
-		return ErrAccessKeyIDMissing
-	}
-	if a.Static.SecretAccessKey == "" {
-		return ErrSecretAccessKeyMissing
-	}
-	if a.RoleARN == "" {
-		return ErrRoleARNMissing
-	}
-	if a.ExternalID != "" && !validExternalID(a.ExternalID) {
-		return ErrExternalIDInvalid
-	}
-	return nil
+func (m *Auth) ValidateSealerAuth() error {
+	_, err := m.method()
+	return err
 }
 
 func validExternalID(id string) bool {

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials/stscreds"
 	"github.com/aws/aws-sdk-go-v2/service/kms"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -208,6 +209,24 @@ func TestNewClientEndpoint(t *testing.T) {
 			assert.Equal(t, tt.wantKMS, kmsClient.Options().BaseEndpoint)
 		})
 	}
+}
+
+func TestNewClientWithWebIdentity(t *testing.T) {
+	auth := Auth{
+		RoleARN: testAuth.RoleARN,
+		WebIdentity: &WebIdentityCredentials{
+			TokenEndpoint: "https://idp.example/token",
+			ClientID:      "client",
+			ClientSecret:  "secret",
+		},
+	}
+
+	client, err := NewClient(testConfig, auth)
+
+	require.NoError(t, err)
+	kmsClient, ok := client.kms.(*kms.Client)
+	require.True(t, ok)
+	assert.True(t, aws.IsCredentialsProvider(kmsClient.Options().Credentials, (*stscreds.WebIdentityRoleProvider)(nil)))
 }
 
 func TestNewClientWithInvalidEndpoint(t *testing.T) {

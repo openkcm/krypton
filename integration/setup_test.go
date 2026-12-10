@@ -473,6 +473,7 @@ func (s services) KMIPClient(t *testing.T, name, tenantID string) *kmipclient.Cl
 	require.NotNil(t, res.pki, "pki for service %s is nil", name)
 	clientCerts := res.pki.issueClientCert(t, tenantID)
 
+	waitForPort(t, res.kmipListener.port)
 	cli := dialAs(t, localAddress(res.kmipListener.port), res.pki.caPEM, clientCerts.certPEM, clientCerts.keyPEM)
 
 	t.Cleanup(func() {

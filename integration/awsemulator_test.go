@@ -1,23 +1,31 @@
 package integration
 
 import (
+	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
 	"github.com/aws/aws-sdk-go-v2/service/kms"
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
+
+	cognitotypes "github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider/types"
+
+	"github.com/openkcm/krypton/pkg/api/v1/proto/admin/rootkey"
 )
 
 const (
@@ -29,7 +37,18 @@ const (
 		`"Principal":{"AWS":"arn:aws:iam::000000000000:user/emulator"},"Action":"sts:AssumeRole"}]}`
 	roleKMSPolicyFormat = `{"Version":"2012-10-17","Statement":[{"Effect":"Allow",` +
 		`"Action":["kms:Encrypt","kms:Decrypt"],"Resource":%q}]}`
+	webIdentityTrustPolicyFormat = `{"Version":"2012-10-17","Statement":[{"Effect":"Allow",` +
+		`"Principal":{"Federated":%q},"Action":"sts:AssumeRoleWithWebIdentity"}]}`
+
+	cognitoName           = "krypton-test"
+	cognitoResourceServer = "krypton"
+	cognitoScopeName      = "kms"
 )
+
+type cognitoIdP struct {
+	issuer      string
+	credentials *rootkey.AwsWebIdentityCredentials
+}
 
 type awsEmulator struct {
 	endpoint   string
@@ -39,19 +58,31 @@ type awsEmulator struct {
 	secretKey  string
 }
 
+var emulatorImage = sync.OnceValues(func() (string, error) {
+	provider, err := testcontainers.NewDockerProvider()
+	if err != nil {
+		return "", err
+	}
+	defer provider.Close()
+
+	return provider.BuildImage(context.Background(), &testcontainers.ContainerRequest{
+		Context:   "testdata/awsemulator",
+		Repo:      "krypton-aws-emulator",
+		Tag:       "test",
+		KeepImage: true,
+	})
+})
+
 func startAWSEmulator(t *testing.T) awsEmulator {
 	t.Helper()
 	ctx := t.Context()
 
+	image, err := emulatorImage()
+	require.NoError(t, err)
+
 	container, err := testcontainers.Run(
 		ctx,
-		"",
-		testcontainers.WithDockerfile(testcontainers.FromDockerfile{
-			Context:   "testdata/awsemulator",
-			Repo:      "krypton-aws-emulator",
-			Tag:       "test",
-			KeepImage: true,
-		}),
+		image,
 		testcontainers.WithCmd("-p", emulatorPort, "-t", "off"),
 		testcontainers.WithExposedPorts(emulatorPort+"/tcp"),
 		testcontainers.WithWaitStrategy(wait.ForLog("emulator server information")),
@@ -137,14 +168,14 @@ func (e awsEmulator) enableKey(t *testing.T, keyARN string) {
 	require.NoError(t, err)
 }
 
-func (e awsEmulator) createRole(t *testing.T, keyARN string) string {
+func (e awsEmulator) createRole(t *testing.T, trustPolicy, keyARN string) string {
 	t.Helper()
 	ctx := t.Context()
 	cli := iam.NewFromConfig(e.config())
 
 	out, err := cli.CreateRole(ctx, &iam.CreateRoleInput{
-		RoleName:                 aws.String("krypton-test"),
-		AssumeRolePolicyDocument: aws.String(roleTrustPolicy),
+		RoleName:                 aws.String(newStr("krypton-")),
+		AssumeRolePolicyDocument: aws.String(trustPolicy),
 	})
 	require.NoError(t, err)
 
@@ -155,4 +186,82 @@ func (e awsEmulator) createRole(t *testing.T, keyARN string) string {
 	})
 	require.NoError(t, err)
 	return *out.Role.Arn
+}
+
+func (e awsEmulator) createCognitoIdP(t *testing.T) cognitoIdP {
+	t.Helper()
+	ctx := t.Context()
+	cli := cognitoidentityprovider.NewFromConfig(e.config())
+
+	pool, err := cli.CreateUserPool(ctx, &cognitoidentityprovider.CreateUserPoolInput{
+		PoolName: aws.String(cognitoName),
+	})
+	require.NoError(t, err)
+	poolID := pool.UserPool.Id
+
+	_, err = cli.CreateUserPoolDomain(ctx, &cognitoidentityprovider.CreateUserPoolDomainInput{
+		Domain:     aws.String(cognitoName),
+		UserPoolId: poolID,
+	})
+	require.NoError(t, err)
+
+	_, err = cli.CreateResourceServer(ctx, &cognitoidentityprovider.CreateResourceServerInput{
+		UserPoolId: poolID,
+		Identifier: aws.String(cognitoResourceServer),
+		Name:       aws.String(cognitoResourceServer),
+		Scopes: []cognitotypes.ResourceServerScopeType{{
+			ScopeName:        aws.String(cognitoScopeName),
+			ScopeDescription: aws.String(cognitoScopeName),
+		}},
+	})
+	require.NoError(t, err)
+
+	scope := cognitoResourceServer + "/" + cognitoScopeName
+	client, err := cli.CreateUserPoolClient(ctx, &cognitoidentityprovider.CreateUserPoolClientInput{
+		UserPoolId:                      poolID,
+		ClientName:                      aws.String(cognitoName),
+		GenerateSecret:                  true,
+		AllowedOAuthFlows:               []cognitotypes.OAuthFlowType{cognitotypes.OAuthFlowTypeClientCredentials},
+		AllowedOAuthScopes:              []string{scope},
+		AllowedOAuthFlowsUserPoolClient: true,
+	})
+	require.NoError(t, err)
+
+	return cognitoIdP{
+		issuer: e.cognitoIssuer(t, *poolID),
+		credentials: &rootkey.AwsWebIdentityCredentials{
+			TokenEndpoint: e.endpoint + "/" + cognitoName + "/oauth2/token",
+			ClientId:      *client.UserPoolClient.ClientId,
+			ClientSecret:  *client.UserPoolClient.ClientSecret,
+			Scope:         scope,
+		},
+	}
+}
+
+func (e awsEmulator) cognitoIssuer(t *testing.T, poolID string) string {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet,
+		e.endpoint+"/"+poolID+"/.well-known/openid-configuration", nil)
+	require.NoError(t, err)
+	resp, err := e.httpClient.Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+
+	var discovery struct {
+		Issuer string `json:"issuer"`
+	}
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&discovery))
+	return discovery.Issuer
+}
+
+func (e awsEmulator) webIdentityTrustPolicy(t *testing.T, idp cognitoIdP) string {
+	t.Helper()
+	out, err := iam.NewFromConfig(e.config()).CreateOpenIDConnectProvider(t.Context(),
+		&iam.CreateOpenIDConnectProviderInput{
+			Url:          aws.String(idp.issuer),
+			ClientIDList: []string{idp.credentials.GetClientId()},
+		})
+	require.NoError(t, err)
+	return fmt.Sprintf(webIdentityTrustPolicyFormat, *out.OpenIDConnectProviderArn)
 }

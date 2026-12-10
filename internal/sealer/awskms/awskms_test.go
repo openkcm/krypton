@@ -60,6 +60,18 @@ func TestAuthValidation(t *testing.T) {
 	static := func() *awskms.StaticCredentials {
 		return &awskms.StaticCredentials{AccessKeyID: "AKIAEXAMPLE", SecretAccessKey: "secret"}
 	}
+	staticWithExternalID := func(externalID string) *awskms.StaticCredentials {
+		creds := static()
+		creds.ExternalID = externalID
+		return creds
+	}
+	webID := func() *awskms.WebIdentityCredentials {
+		return &awskms.WebIdentityCredentials{
+			TokenEndpoint: "https://idp.example/token",
+			ClientID:      "client",
+			ClientSecret:  "secret",
+		}
+	}
 
 	tests := []struct {
 		name    string
@@ -77,10 +89,36 @@ func TestAuthValidation(t *testing.T) {
 		},
 		{
 			name: "static with role and external ID",
-			auth: &awskms.Auth{RoleARN: testRoleARN, ExternalID: "ext", Static: static()},
+			auth: &awskms.Auth{RoleARN: testRoleARN, Static: staticWithExternalID("ext")},
 		},
-		{name: "nil auth", auth: nil, wantErr: awskms.ErrStaticCredentialsMissing},
-		{name: "static missing", auth: &awskms.Auth{}, wantErr: awskms.ErrStaticCredentialsMissing},
+		{name: "nil auth", auth: nil, wantErr: awskms.ErrNoAuthMethod},
+		{name: "no method", auth: &awskms.Auth{}, wantErr: awskms.ErrNoAuthMethod},
+		{
+			name:    "both methods",
+			auth:    &awskms.Auth{RoleARN: testRoleARN, Static: static(), WebIdentity: webID()},
+			wantErr: awskms.ErrMultipleAuthMethods,
+		},
+		{name: "web identity valid", auth: &awskms.Auth{RoleARN: testRoleARN, WebIdentity: webID()}},
+		{
+			name: "web identity scope and audience",
+			auth: &awskms.Auth{RoleARN: testRoleARN, WebIdentity: &awskms.WebIdentityCredentials{
+				TokenEndpoint: "https://idp.example/token",
+				ClientID:      "client",
+				ClientSecret:  "secret",
+				Scope:         "s",
+				Audience:      "a",
+			}},
+			wantErr: awskms.ErrScopeAudienceExclusive,
+		},
+		{
+			name: "web identity token endpoint not https",
+			auth: &awskms.Auth{RoleARN: testRoleARN, WebIdentity: &awskms.WebIdentityCredentials{
+				TokenEndpoint: "http://idp.example/token",
+				ClientID:      "client",
+				ClientSecret:  "secret",
+			}},
+			wantErr: awskms.ErrTokenEndpointInvalid,
+		},
 		{
 			name:    "access key ID missing",
 			auth:    &awskms.Auth{Static: &awskms.StaticCredentials{SecretAccessKey: "secret"}},
@@ -93,52 +131,44 @@ func TestAuthValidation(t *testing.T) {
 		},
 		{
 			name:    "external ID without role",
-			auth:    &awskms.Auth{ExternalID: "ext", Static: static()},
+			auth:    &awskms.Auth{Static: staticWithExternalID("ext")},
 			wantErr: awskms.ErrRoleARNMissing,
 		},
 		{
 			name: "external ID at min length",
-			auth: &awskms.Auth{RoleARN: testRoleARN, ExternalID: strings.Repeat("a", externalIDMinLength), Static: static()},
+			auth: &awskms.Auth{RoleARN: testRoleARN, Static: staticWithExternalID(strings.Repeat("a", externalIDMinLength))},
 		},
 		{
 			name: "external ID at max length",
-			auth: &awskms.Auth{RoleARN: testRoleARN, ExternalID: strings.Repeat("a", externalIDMaxLength), Static: static()},
+			auth: &awskms.Auth{RoleARN: testRoleARN, Static: staticWithExternalID(strings.Repeat("a", externalIDMaxLength))},
 		},
 		{
 			name: "external ID with all allowed characters",
-			auth: &awskms.Auth{RoleARN: testRoleARN, ExternalID: "Ab1_+=,.@:/-", Static: static()},
+			auth: &awskms.Auth{RoleARN: testRoleARN, Static: staticWithExternalID("Ab1_+=,.@:/-")},
 		},
 		{
-			name: "external ID too short",
-			auth: &awskms.Auth{
-				RoleARN:    testRoleARN,
-				ExternalID: strings.Repeat("a", externalIDMinLength-1),
-				Static:     static(),
-			},
+			name:    "external ID too short",
+			auth:    &awskms.Auth{RoleARN: testRoleARN, Static: staticWithExternalID(strings.Repeat("a", externalIDMinLength-1))},
 			wantErr: awskms.ErrExternalIDInvalid,
 		},
 		{
-			name: "external ID too long",
-			auth: &awskms.Auth{
-				RoleARN:    testRoleARN,
-				ExternalID: strings.Repeat("a", externalIDMaxLength+1),
-				Static:     static(),
-			},
+			name:    "external ID too long",
+			auth:    &awskms.Auth{RoleARN: testRoleARN, Static: staticWithExternalID(strings.Repeat("a", externalIDMaxLength+1))},
 			wantErr: awskms.ErrExternalIDInvalid,
 		},
 		{
 			name:    "external ID with space",
-			auth:    &awskms.Auth{RoleARN: testRoleARN, ExternalID: "ext id", Static: static()},
+			auth:    &awskms.Auth{RoleARN: testRoleARN, Static: staticWithExternalID("ext id")},
 			wantErr: awskms.ErrExternalIDInvalid,
 		},
 		{
 			name:    "external ID with invalid character",
-			auth:    &awskms.Auth{RoleARN: testRoleARN, ExternalID: "ext#id", Static: static()},
+			auth:    &awskms.Auth{RoleARN: testRoleARN, Static: staticWithExternalID("ext#id")},
 			wantErr: awskms.ErrExternalIDInvalid,
 		},
 		{
 			name:    "external ID with non-ASCII letter",
-			auth:    &awskms.Auth{RoleARN: testRoleARN, ExternalID: "extä", Static: static()},
+			auth:    &awskms.Auth{RoleARN: testRoleARN, Static: staticWithExternalID("extä")},
 			wantErr: awskms.ErrExternalIDInvalid,
 		},
 	}
