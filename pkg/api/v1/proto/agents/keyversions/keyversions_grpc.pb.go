@@ -21,6 +21,7 @@ const _ = grpc.SupportPackageIsVersion9
 
 const (
 	KeyVersionService_UpsertKeyVersion_FullMethodName = "/krypton.v1.agents.keyversions.KeyVersionService/UpsertKeyVersion"
+	KeyVersionService_ResealKeyVersion_FullMethodName = "/krypton.v1.agents.keyversions.KeyVersionService/ResealKeyVersion"
 )
 
 // KeyVersionServiceClient is the client API for KeyVersionService service.
@@ -28,6 +29,7 @@ const (
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type KeyVersionServiceClient interface {
 	UpsertKeyVersion(ctx context.Context, in *UpsertKeyVersionRequest, opts ...grpc.CallOption) (*UpsertKeyVersionResponse, error)
+	ResealKeyVersion(ctx context.Context, in *ResealKeyVersionRequest, opts ...grpc.CallOption) (*ResealKeyVersionResponse, error)
 }
 
 type keyVersionServiceClient struct {
@@ -48,11 +50,22 @@ func (c *keyVersionServiceClient) UpsertKeyVersion(ctx context.Context, in *Upse
 	return out, nil
 }
 
+func (c *keyVersionServiceClient) ResealKeyVersion(ctx context.Context, in *ResealKeyVersionRequest, opts ...grpc.CallOption) (*ResealKeyVersionResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ResealKeyVersionResponse)
+	err := c.cc.Invoke(ctx, KeyVersionService_ResealKeyVersion_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // KeyVersionServiceServer is the server API for KeyVersionService service.
 // All implementations must embed UnimplementedKeyVersionServiceServer
 // for forward compatibility.
 type KeyVersionServiceServer interface {
 	UpsertKeyVersion(context.Context, *UpsertKeyVersionRequest) (*UpsertKeyVersionResponse, error)
+	ResealKeyVersion(context.Context, *ResealKeyVersionRequest) (*ResealKeyVersionResponse, error)
 	mustEmbedUnimplementedKeyVersionServiceServer()
 }
 
@@ -65,6 +78,9 @@ type UnimplementedKeyVersionServiceServer struct{}
 
 func (UnimplementedKeyVersionServiceServer) UpsertKeyVersion(context.Context, *UpsertKeyVersionRequest) (*UpsertKeyVersionResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method UpsertKeyVersion not implemented")
+}
+func (UnimplementedKeyVersionServiceServer) ResealKeyVersion(context.Context, *ResealKeyVersionRequest) (*ResealKeyVersionResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ResealKeyVersion not implemented")
 }
 func (UnimplementedKeyVersionServiceServer) mustEmbedUnimplementedKeyVersionServiceServer() {}
 func (UnimplementedKeyVersionServiceServer) testEmbeddedByValue()                           {}
@@ -105,6 +121,24 @@ func _KeyVersionService_UpsertKeyVersion_Handler(srv interface{}, ctx context.Co
 	return interceptor(ctx, in, info, handler)
 }
 
+func _KeyVersionService_ResealKeyVersion_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ResealKeyVersionRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(KeyVersionServiceServer).ResealKeyVersion(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: KeyVersionService_ResealKeyVersion_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(KeyVersionServiceServer).ResealKeyVersion(ctx, req.(*ResealKeyVersionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // KeyVersionService_ServiceDesc is the grpc.ServiceDesc for KeyVersionService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -115,6 +149,10 @@ var KeyVersionService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "UpsertKeyVersion",
 			Handler:    _KeyVersionService_UpsertKeyVersion_Handler,
+		},
+		{
+			MethodName: "ResealKeyVersion",
+			Handler:    _KeyVersionService_ResealKeyVersion_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

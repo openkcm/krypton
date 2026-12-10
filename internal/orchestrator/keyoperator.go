@@ -514,16 +514,46 @@ func (m *KeyOperator) resealKeyVersion(ctx context.Context, key model.Key, old, 
 		return fmt.Errorf("%w: missing root configuration", ErrInternal)
 	}
 	if key.ManagedBy == m.cfg.RootConfig.Name {
-		if m.cfg.Manager == nil {
-			return keyprocessor.ErrProcessorNotFound
-		}
-		_, err := m.cfg.Manager.ResealSecret(ctx, keyprocessor.ResealSecretRequest{
-			OldKeyVersion: old, NewKeyVersion: next, NewAAD: next.AAD(), KeyKind: key.Kind,
-		})
-		return err
+		return m.resealLocalKeyVersion(ctx, key, old, next)
 	}
-	// TODO: Add remote resealing; UpsertKeyVersion generates new material.
-	return fmt.Errorf("%w: remote resealing is not implemented", ErrInternal)
+	return m.resealRemoteKeyVersion(ctx, key, old, next)
+}
+
+func (m *KeyOperator) resealLocalKeyVersion(ctx context.Context, key model.Key, old, next model.KeyVersion) error {
+	if m.cfg.Manager == nil {
+		return keyprocessor.ErrProcessorNotFound
+	}
+	_, err := m.cfg.Manager.ResealSecret(ctx, keyprocessor.ResealSecretRequest{
+		OldKeyVersion: old, NewKeyVersion: next, NewAAD: next.AAD(), KeyKind: key.Kind,
+	})
+	return err
+}
+
+func (m *KeyOperator) resealRemoteKeyVersion(ctx context.Context, key model.Key, old, next model.KeyVersion) error {
+	if next.ParentKeyID == nil || next.ParentKeyVersion == nil {
+		return fmt.Errorf("%w: missing parent key", keyprocessor.ErrInvalidResealRequest)
+	}
+	if m.cfg.Registry == nil {
+		return fmt.Errorf("%w: registry is nil", ErrInternal)
+	}
+	conn, ok := m.cfg.Registry.Get(key.ManagedBy)
+	if !ok {
+		return fmt.Errorf("%w: no connection found for agent %s", ErrInternal, key.ManagedBy)
+	}
+	_, err := keyversions.NewKeyVersionServiceClient(conn).ResealKeyVersion(ctx, &keyversions.ResealKeyVersionRequest{
+		TenantId:       old.TenantID,
+		KeyId:          old.KeyID,
+		Version:        int32(old.Version),
+		FromRevision:   int32(old.Revision),
+		ToRevision:     int32(next.Revision),
+		ParentId:       *next.ParentKeyID,
+		ParentVersion:  int32(*next.ParentKeyVersion),
+		LifecycleState: string(key.LifeCycleState),
+	})
+	if err != nil {
+		return fmt.Errorf("reseal on agent %s: %w", key.ManagedBy, err)
+	}
+	return nil
 }
 
 func currentKeyVersion(ctx context.Context, versions store.KeyVersion, tenantID, keyID string) (model.KeyVersion, error) {

@@ -6,6 +6,7 @@ option go_package = "github.com/openkcm/krypton/pkg/api/v1/proto/agents/keyversi
 
 service KeyVersionService {
   rpc UpsertKeyVersion(UpsertKeyVersionRequest) returns (UpsertKeyVersionResponse) {}
+  rpc ResealKeyVersion(ResealKeyVersionRequest) returns (ResealKeyVersionResponse) {}
 }
 
 message UpsertKeyVersionRequest {
@@ -21,3 +22,16 @@ message UpsertKeyVersionRequest {
 }
 
 message UpsertKeyVersionResponse {}
+
+message ResealKeyVersionRequest {
+ string tenant_id = 1;
+ string key_id = 2;
+ int32  version = 3;
+ int32  from_revision = 4;
+ int32  to_revision = 5;
+ string parent_id = 6;
+ int32  parent_version = 7;
+ string lifecycle_state = 8;
+}
+
+message ResealKeyVersionResponse {}

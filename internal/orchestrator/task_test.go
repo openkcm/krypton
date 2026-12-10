@@ -708,7 +708,7 @@ func TestRotate_Handler(t *testing.T) {
 		assertKeyState(t, env.rootKs, child, model.KeyProcessingCompleted, model.KeyLifeCycleActive)
 	})
 
-	t.Run("should retry remote resealing without regenerating child material", func(t *testing.T) {
+	t.Run("should reseal remote child without regenerating material", func(t *testing.T) {
 		env, pc := newPublicationEnv(t)
 		agent, remote := startRemoteAgent(t, env, rootName)
 		seedAgentTenant(t, agent.db, env.tenant.ID)
@@ -719,15 +719,48 @@ func TestRotate_Handler(t *testing.T) {
 		want := material(t, remote.manager, child, 1)
 		_, req := beginRotation(t, env, pc.key1)
 		subj := env.handlerWith(orchestrator.RotateHandlerConfig(), nil, registry, nil)
+
+		runTaskToCompletion(t, subj, &req)
+
+		for _, versions := range []store.KeyVersion{env.rootKvs, agent.kvStore} {
+			kv := getKeyVersion(t, versions, child, 1, 2)
+			assert.Equal(t, new(pc.kv1.Version+1), kv.ParentKeyVersion)
+			assert.Equal(t, model.KeyVersionUsable, kv.ProcessingState)
+			assertVersionCount(t, versions, child, 2)
+		}
+		assert.Equal(t, want, material(t, remote.manager, child, 1))
+		assertKeyState(t, env.rootKs, pc.key1, model.KeyProcessingCompleted, model.KeyLifeCycleActive)
+	})
+
+	t.Run("should reseal remote child idempotently when root retries after the agent committed", func(t *testing.T) {
+		env, pc := newPublicationEnv(t)
+		agent, remote := startRemoteAgent(t, env, rootName)
+		seedAgentTenant(t, agent.db, env.tenant.ID)
+		registry := newRegistry(t, "agent-1", agent)
+		child := createKeyWithState(t, env.rootKs, env.tenant.ID, pc.key1.ID, "agent-1", model.KeyLifeCycleActive)
+		activate := env.handlerWith(orchestrator.ActivateHandlerConfig(), nil, registry, nil)
+		assertTaskDone(t, runTask(t, activate, taskDataForKey(t, child)))
+		want := material(t, remote.manager, child, 1)
+		_, req := beginRotation(t, env, pc.key1)
+		subj := env.handlerWith(orchestrator.RotateHandlerConfig(), nil, registry, nil)
+		broken := env.handlerWith(orchestrator.RotateHandlerConfig(), rollbackPhase{storesql.NewTransactor(env.rootDB)}, registry, nil)
 		runTaskPhase(t, subj, &req) // Provision the target version.
 		runTaskPhase(t, subj, &req) // Create the child resealing plan.
 
-		resp := runTaskPhase(t, subj, &req)
+		resp := runTaskPhase(t, broken, &req) // The agent commits; root rolls back.
 
 		assertTaskRetry(t, resp)
-		assertKeyState(t, env.rootKs, pc.key1, model.KeyProcessingRotating, model.KeyLifeCycleActive)
-		assertVersionCount(t, agent.kvStore, child, 1)
+		assert.Equal(t, model.KeyVersionResealing, getKeyVersion(t, env.rootKvs, child, 1, 2).ProcessingState)
+		resealed := getKeyVersion(t, agent.kvStore, child, 1, 2)
+		assert.Equal(t, model.KeyVersionUsable, resealed.ProcessingState)
+
+		runTaskToCompletion(t, subj, &req) // Root retries the same reseal.
+
+		assert.Equal(t, resealed, getKeyVersion(t, agent.kvStore, child, 1, 2))
+		assertVersionCount(t, agent.kvStore, child, 2)
 		assert.Equal(t, want, material(t, remote.manager, child, 1))
+		assert.Equal(t, model.KeyVersionUsable, getKeyVersion(t, env.rootKvs, child, 1, 2).ProcessingState)
+		assertKeyState(t, env.rootKs, pc.key1, model.KeyProcessingCompleted, model.KeyLifeCycleActive)
 	})
 }
 
