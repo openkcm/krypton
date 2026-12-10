@@ -720,3 +720,186 @@ func TestUpsertKeyVersion(t *testing.T) {
 		assert.Equal(t, model.KeyVersionProcessingState(destroyReq.GetProcessingState()), result.KeyVersion.ProcessingState)
 	})
 }
+
+func TestResealKeyVersion(t *testing.T) {
+	for _, lifecycle := range []model.KeyLifeCycleState{
+		model.KeyLifeCycleActive, model.KeyLifeCycleSuspended,
+		model.KeyLifeCycleDeactivated, model.KeyLifeCycleCompromised,
+	} {
+		t.Run("should reseal "+string(lifecycle)+" key without changing its material", func(t *testing.T) {
+			// given
+			env := newResealEnv(t, lifecycle)
+			want := env.material(t)
+			old, err := env.revision(t, 1)
+			require.NoError(t, err)
+
+			// when
+			_, err = env.setup.cli.ResealKeyVersion(t.Context(), env.request())
+
+			// then
+			require.NoError(t, err)
+			next, err := env.revision(t, 2)
+			require.NoError(t, err)
+			assert.Equal(t, model.KeyVersionUsable, next.ProcessingState)
+			assert.Equal(t, lifecycle, next.LifeCycleState)
+			assert.Equal(t, &env.parent.ID, next.ParentKeyID)
+			assert.Equal(t, new(2), next.ParentKeyVersion)
+			assert.Equal(t, old.Labels, next.Labels)
+			assert.Equal(t, want, env.material(t))
+
+			old, err = env.revision(t, 1)
+			require.NoError(t, err)
+			assert.Equal(t, model.KeyVersionUsable, old.ProcessingState)
+			assert.Equal(t, new(1), old.ParentKeyVersion)
+		})
+	}
+
+	t.Run("should be idempotent when called twice", func(t *testing.T) {
+		// given
+		env := newResealEnv(t, model.KeyLifeCycleActive)
+		want := env.material(t)
+		_, err := env.setup.cli.ResealKeyVersion(t.Context(), env.request())
+		require.NoError(t, err)
+
+		// when
+		_, err = env.setup.cli.ResealKeyVersion(t.Context(), env.request())
+
+		// then
+		require.NoError(t, err)
+		next, err := env.revision(t, 2)
+		require.NoError(t, err)
+		assert.Equal(t, model.KeyVersionUsable, next.ProcessingState)
+		assert.Equal(t, want, env.material(t))
+		_, err = env.revision(t, 3)
+		require.ErrorIs(t, err, store.ErrKeyVersionNotFound)
+	})
+
+	t.Run("should abort when the target revision is in an unexpected state", func(t *testing.T) {
+		// given
+		env := newResealEnv(t, model.KeyLifeCycleActive)
+		env.seedRevision(t, 2, model.KeyVersionResealing)
+
+		// when
+		_, err := env.setup.cli.ResealKeyVersion(t.Context(), env.request())
+
+		// then
+		assertAborted(t, err, codes.FailedPrecondition)
+		next, err := env.revision(t, 2)
+		require.NoError(t, err)
+		assert.Equal(t, model.KeyVersionResealing, next.ProcessingState)
+	})
+
+	t.Run("should abort when the source revision is missing", func(t *testing.T) {
+		// given
+		env := newResealEnv(t, model.KeyLifeCycleActive)
+		req := env.request()
+		req.FromRevision, req.ToRevision = 2, 3
+
+		// when
+		_, err := env.setup.cli.ResealKeyVersion(t.Context(), req)
+
+		// then
+		assertAborted(t, err, codes.FailedPrecondition)
+		_, err = env.revision(t, 3)
+		require.ErrorIs(t, err, store.ErrKeyVersionNotFound)
+	})
+
+	t.Run("should abort when the lifecycle does not match the key", func(t *testing.T) {
+		// given
+		env := newResealEnv(t, model.KeyLifeCycleActive)
+		req := env.request()
+		req.LifecycleState = string(model.KeyLifeCycleSuspended)
+
+		// when
+		_, err := env.setup.cli.ResealKeyVersion(t.Context(), req)
+
+		// then
+		assertAborted(t, err, codes.FailedPrecondition)
+		_, err = env.revision(t, 2)
+		require.ErrorIs(t, err, store.ErrKeyVersionNotFound)
+	})
+
+	t.Run("should abort when the parent version is not newer", func(t *testing.T) {
+		// given
+		env := newResealEnv(t, model.KeyLifeCycleActive)
+		req := env.request()
+		req.ParentVersion = 1
+
+		// when
+		_, err := env.setup.cli.ResealKeyVersion(t.Context(), req)
+
+		// then
+		assertAborted(t, err, codes.FailedPrecondition)
+		_, err = env.revision(t, 2)
+		require.ErrorIs(t, err, store.ErrKeyVersionNotFound)
+	})
+
+	t.Run("should retry when the parent version cannot seal", func(t *testing.T) {
+		// given
+		env := newResealEnv(t, model.KeyLifeCycleActive)
+		req := env.request()
+		req.ParentVersion = 3
+
+		// when
+		_, err := env.setup.cli.ResealKeyVersion(t.Context(), req)
+
+		// then
+		require.Error(t, err)
+		assert.Equal(t, codes.Internal, status.Code(err))
+		assertErrorDetails(t, proto.Code_ERROR_CODE_RETRY, err)
+		_, err = env.revision(t, 2)
+		require.ErrorIs(t, err, store.ErrKeyVersionNotFound)
+	})
+
+	t.Run("should abort when the key is missing", func(t *testing.T) {
+		// given
+		env := newResealEnv(t, model.KeyLifeCycleActive)
+		req := env.request()
+		req.KeyId = uuid.New().String()
+
+		// when
+		_, err := env.setup.cli.ResealKeyVersion(t.Context(), req)
+
+		// then
+		assertAborted(t, err, codes.FailedPrecondition)
+	})
+
+	t.Run("should abort when the tenant is missing", func(t *testing.T) {
+		// given
+		env := newResealEnv(t, model.KeyLifeCycleActive)
+		req := env.request()
+		req.TenantId = uuid.New().String()
+
+		// when
+		_, err := env.setup.cli.ResealKeyVersion(t.Context(), req)
+
+		// then
+		assertAborted(t, err, codes.FailedPrecondition)
+	})
+
+	t.Run("should return InvalidArgument for an invalid request", func(t *testing.T) {
+		env := newResealEnv(t, model.KeyLifeCycleActive)
+		for _, tc := range []struct {
+			name   string
+			mutate func(*keyversions.ResealKeyVersionRequest)
+		}{
+			{"empty request", func(r *keyversions.ResealKeyVersionRequest) { *r = keyversions.ResealKeyVersionRequest{} }},
+			{"revision gap", func(r *keyversions.ResealKeyVersionRequest) { r.ToRevision = 3 }},
+			{"missing parent", func(r *keyversions.ResealKeyVersionRequest) { r.ParentId = "" }},
+			{"zero parent version", func(r *keyversions.ResealKeyVersionRequest) { r.ParentVersion = 0 }},
+			{"destroyed lifecycle", func(r *keyversions.ResealKeyVersionRequest) { r.LifecycleState = string(model.KeyLifeCycleDestroyed) }},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				// given
+				req := env.request()
+				tc.mutate(req)
+
+				// when
+				_, err := env.setup.cli.ResealKeyVersion(t.Context(), req)
+
+				// then
+				assertAborted(t, err, codes.InvalidArgument)
+			})
+		}
+	})
+}

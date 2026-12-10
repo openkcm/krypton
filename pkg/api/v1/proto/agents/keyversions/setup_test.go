@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
@@ -408,4 +409,116 @@ func createActiveRootProvider(t *testing.T, s store.Key, rm *keyprocessor.RootMa
 	}))
 
 	return rootKey
+}
+
+type resealEnv struct {
+	setup  *serviceSetup
+	tenant model.Tenant
+	parent model.Key
+	key    model.Key
+}
+
+// newResealEnv creates a K0 parent with versions 1 and 2 and a K1 key whose
+// version 1 revision 1 is sealed by parent version 1.
+func newResealEnv(t *testing.T, lifecycle model.KeyLifeCycleState) resealEnv {
+	t.Helper()
+	ctx := t.Context()
+
+	var rootMgr *keyprocessor.RootManager
+	setup := setupWithManagerFactory(t, func(ctx context.Context, db *sql.DB, ks store.Key, kvs store.KeyVersion) (*keyprocessor.Manager, error) {
+		rootMgr = newTestRootManager(t, db)
+		return keyprocessor.NewManager(ctx, keyprocessor.ManagerConfig{
+			KeyStore:        ks,
+			KeyVersionStore: kvs,
+			Bindings: map[model.KeyKind]spec.KeyBinding{
+				"K1": {CryptorSpec: newTestCryptorSpec(), VaultSpec: newTestVaultSpec()},
+			},
+			Hierarchy:   testHierarchy(),
+			RootManager: rootMgr,
+		})
+	})
+
+	tenant := createTenant(t, setup.tenantStore)
+	parent := createActiveRootProvider(t, setup.keyStore, rootMgr, tenant.ID)
+	require.NoError(t, rootMgr.RotateProviderKey(ctx, keyprocessor.RotateProviderKeyInput{
+		TenantID:      tenant.ID,
+		KeyID:         parent.ID,
+		Type:          staticsecret.TypeStaticSecret,
+		ProviderKeyID: "provider-key-" + uuid.New().String(),
+	}))
+
+	key := createKeyWithKind(t, setup.keyStore, tenant.ID, "K1", &parent.ID, model.KeyLifeCycleActive)
+	req := validUpsertKeyVersionRequest(tenant.ID, key.ID)
+	req.ParentId = parent.ID
+	req.ParentVersion = 1
+	_, err := setup.cli.UpsertKeyVersion(ctx, req)
+	require.NoError(t, err)
+
+	key.LifeCycleState = lifecycle
+	env := resealEnv{setup: setup, tenant: tenant, parent: parent, key: key}
+	env.setLifecycle(t, lifecycle)
+	return env
+}
+
+func (e resealEnv) request() *keyversions.ResealKeyVersionRequest {
+	return &keyversions.ResealKeyVersionRequest{
+		TenantId:       e.tenant.ID,
+		KeyId:          e.key.ID,
+		Version:        1,
+		FromRevision:   1,
+		ToRevision:     2,
+		ParentId:       e.parent.ID,
+		ParentVersion:  2,
+		LifecycleState: string(e.key.LifeCycleState),
+	}
+}
+
+// material exports version 1 from its highest usable revision. ExportSecret
+// requires an active key, so the lifecycle is switched for the read.
+func (e resealEnv) material(t *testing.T) []byte {
+	t.Helper()
+	ctx := t.Context()
+	e.setLifecycle(t, model.KeyLifeCycleActive)
+	defer e.setLifecycle(t, e.key.LifeCycleState)
+
+	sec, err := e.setup.manager.ExportSecret(ctx, keyprocessor.ExportSecretRequest{
+		TenantID: e.tenant.ID, KeyID: e.key.ID, KeyVersion: 1,
+	})
+	require.NoError(t, err)
+	defer sec.Data.Destroy()
+	return append([]byte(nil), sec.Data.SecureBytes()...)
+}
+
+func (e resealEnv) setLifecycle(t *testing.T, lifecycle model.KeyLifeCycleState) {
+	t.Helper()
+	require.NoError(t, e.setup.keyStore.UpdateKeyLifeCycleState(t.Context(), store.UpdateKeyLifeCycleStateQuery{
+		ID: e.key.ID, TenantID: e.tenant.ID, NewState: lifecycle,
+	}))
+}
+
+func (e resealEnv) revision(t *testing.T, revision int) (model.KeyVersion, error) {
+	t.Helper()
+	result, err := e.setup.kvStore.GetKeyVersion(t.Context(), store.GetKeyVersionQuery{
+		TenantID: e.tenant.ID, KeyID: e.key.ID, Version: 1, Revision: revision,
+	})
+	return result.KeyVersion, err
+}
+
+func (e resealEnv) seedRevision(t *testing.T, revision int, state model.KeyVersionProcessingState) {
+	t.Helper()
+	old, err := e.revision(t, 1)
+	require.NoError(t, err)
+	kv := old
+	kv.Revision = revision
+	kv.ParentKeyVersion = new(int(e.request().GetParentVersion()))
+	kv.ProcessingState = state
+	_, err = e.setup.kvStore.CreateKeyVersion(t.Context(), store.CreateKeyVersionQuery{KeyVersion: kv})
+	require.NoError(t, err)
+}
+
+func assertAborted(t *testing.T, err error, code codes.Code) {
+	t.Helper()
+	require.Error(t, err)
+	assert.Equal(t, code, status.Code(err))
+	assertErrorDetails(t, proto.Code_ERROR_CODE_ABORT, err)
 }

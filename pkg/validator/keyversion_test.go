@@ -6,6 +6,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
+	"github.com/openkcm/krypton/internal/keylifecycle"
 	"github.com/openkcm/krypton/pkg/model"
 	"github.com/openkcm/krypton/pkg/validator"
 )
@@ -139,6 +140,117 @@ func TestValidateUpsertKeyVersionRequest(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// when
 			err := validator.ValidateUpsertKeyVersionRequest(tt.input)
+
+			// then
+			if tt.expErr == nil {
+				assert.NoError(t, err)
+				return
+			}
+			assert.ErrorIs(t, err, tt.expErr)
+		})
+	}
+}
+
+func TestValidateResealKeyVersionRequest(t *testing.T) {
+	baseValid := validator.ResealKeyVersionInput{
+		TenantID:         uuid.New().String(),
+		KeyID:            uuid.New().String(),
+		Version:          1,
+		FromRevision:     1,
+		ToRevision:       2,
+		ParentKeyID:      uuid.New().String(),
+		ParentKeyVersion: 2,
+		LifeCycleState:   string(model.KeyLifeCycleActive),
+	}
+
+	withField := func(mut func(*validator.ResealKeyVersionInput)) validator.ResealKeyVersionInput {
+		in := baseValid
+		mut(&in)
+		return in
+	}
+
+	tts := []struct {
+		name   string
+		input  validator.ResealKeyVersionInput
+		expErr error
+	}{
+		{
+			name:  "valid input",
+			input: baseValid,
+		},
+		{
+			name:   "invalid tenantID",
+			input:  withField(func(in *validator.ResealKeyVersionInput) { in.TenantID = "not-a-uuid" }),
+			expErr: validator.ErrInvalidTenantID,
+		},
+		{
+			name:   "invalid keyID",
+			input:  withField(func(in *validator.ResealKeyVersionInput) { in.KeyID = "" }),
+			expErr: validator.ErrInvalidKeyID,
+		},
+		{
+			name:   "zero version",
+			input:  withField(func(in *validator.ResealKeyVersionInput) { in.Version = 0 }),
+			expErr: validator.ErrInvalidVersion,
+		},
+		{
+			name:   "zero from revision",
+			input:  withField(func(in *validator.ResealKeyVersionInput) { in.FromRevision = 0; in.ToRevision = 1 }),
+			expErr: validator.ErrInvalidRevision,
+		},
+		{
+			name:   "to revision equal to from revision",
+			input:  withField(func(in *validator.ResealKeyVersionInput) { in.ToRevision = in.FromRevision }),
+			expErr: validator.ErrInvalidToRevision,
+		},
+		{
+			name:   "to revision skips a revision",
+			input:  withField(func(in *validator.ResealKeyVersionInput) { in.ToRevision = in.FromRevision + 2 }),
+			expErr: validator.ErrInvalidToRevision,
+		},
+		{
+			name:   "empty parentKeyID",
+			input:  withField(func(in *validator.ResealKeyVersionInput) { in.ParentKeyID = "" }),
+			expErr: validator.ErrInvalidParentKeyID,
+		},
+		{
+			name:   "zero parent version",
+			input:  withField(func(in *validator.ResealKeyVersionInput) { in.ParentKeyVersion = 0 }),
+			expErr: validator.ErrInvalidResealParentVersion,
+		},
+		{
+			name:  "suspended lifecycle",
+			input: withField(func(in *validator.ResealKeyVersionInput) { in.LifeCycleState = string(model.KeyLifeCycleSuspended) }),
+		},
+		{
+			name:  "deactivated lifecycle",
+			input: withField(func(in *validator.ResealKeyVersionInput) { in.LifeCycleState = string(model.KeyLifeCycleDeactivated) }),
+		},
+		{
+			name:  "compromised lifecycle",
+			input: withField(func(in *validator.ResealKeyVersionInput) { in.LifeCycleState = string(model.KeyLifeCycleCompromised) }),
+		},
+		{
+			name:   "pre-activation lifecycle",
+			input:  withField(func(in *validator.ResealKeyVersionInput) { in.LifeCycleState = string(model.KeyLifeCyclePreActivation) }),
+			expErr: keylifecycle.ErrOperationNotAllowedInState,
+		},
+		{
+			name:   "destroyed lifecycle",
+			input:  withField(func(in *validator.ResealKeyVersionInput) { in.LifeCycleState = string(model.KeyLifeCycleDestroyed) }),
+			expErr: keylifecycle.ErrOperationNotAllowedInState,
+		},
+		{
+			name:   "unknown lifecycle",
+			input:  withField(func(in *validator.ResealKeyVersionInput) { in.LifeCycleState = "bogus" }),
+			expErr: keylifecycle.ErrOperationNotAllowedInState,
+		},
+	}
+
+	for _, tt := range tts {
+		t.Run(tt.name, func(t *testing.T) {
+			// when
+			err := validator.ValidateResealKeyVersionRequest(tt.input)
 
 			// then
 			if tt.expErr == nil {
