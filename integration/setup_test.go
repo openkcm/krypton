@@ -1352,6 +1352,24 @@ func deactivateKeyCli(t *testing.T, homeDir, port, tenantID, keyID string, casca
 	return keyActionCli(t, "deactivate", homeDir, port, tenantID, keyID, cascading)
 }
 
+// destroyKey marks a key (and optionally its children) as destroyed.
+func destroyKey(t *testing.T, cli keys.KeyServiceClient, tenantID, keyID string, cascading bool) string {
+	t.Helper()
+	r, err := cli.DestroyKey(t.Context(), &keys.DestroyKeyRequest{
+		Id:        keyID,
+		TenantId:  tenantID,
+		Cascading: cascading,
+	})
+	require.NoError(t, err)
+	return r.GetJobGroupId()
+}
+
+// destroyKeyCli destroys a key via the CLI binary and returns the job group ID.
+func destroyKeyCli(t *testing.T, homeDir, port, tenantID, keyID string, cascading bool) string {
+	t.Helper()
+	return keyActionCli(t, "destroy", homeDir, port, tenantID, keyID, cascading)
+}
+
 func keyActionCli(t *testing.T, action, homeDir, port, tenantID, keyID string, cascading bool) string {
 	t.Helper()
 	ctx := t.Context()

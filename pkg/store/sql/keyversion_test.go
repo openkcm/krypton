@@ -374,6 +374,73 @@ func TestListKeyVersions(t *testing.T) {
 		assert.NoError(t, err)
 		assert.Empty(t, result.KeyVersions)
 	})
+
+	t.Run("should fetch all keyversion which are not destroyfailed", func(t *testing.T) {
+		// given
+		// when
+		kvs, err := kvStore.ListKeyVersions(ctx, store.ListKeyVersionsQuery{
+			TenantID:              tenant.ID,
+			KeyID:                 key.ID,
+			NotInProcessingStates: []model.KeyVersionProcessingState{model.KeyVersionDestroyFailed},
+		})
+
+		// then
+		assert.NoError(t, err)
+		assert.Len(t, kvs.KeyVersions, 4)
+		for _, kv := range kvs.KeyVersions {
+			assert.NotEqual(t, model.KeyVersionDestroyFailed, kv.ProcessingState)
+		}
+	})
+
+	t.Run("should fetch all keyversion which are not usable", func(t *testing.T) {
+		// given
+		// when
+		kvs, err := kvStore.ListKeyVersions(ctx, store.ListKeyVersionsQuery{
+			TenantID:              tenant.ID,
+			KeyID:                 key.ID,
+			NotInProcessingStates: []model.KeyVersionProcessingState{model.KeyVersionUsable},
+		})
+
+		// then
+		assert.NoError(t, err)
+		assert.Len(t, kvs.KeyVersions, 2)
+		for _, kv := range kvs.KeyVersions {
+			assert.NotEqual(t, model.KeyVersionUsable, kv.ProcessingState)
+		}
+	})
+
+	t.Run("should fetch all keyversion which are not usable,resealing", func(t *testing.T) {
+		// given
+		// when
+		kvs, err := kvStore.ListKeyVersions(ctx, store.ListKeyVersionsQuery{
+			TenantID:              tenant.ID,
+			KeyID:                 key.ID,
+			NotInProcessingStates: []model.KeyVersionProcessingState{model.KeyVersionUsable, model.KeyVersionResealing},
+		})
+
+		// then
+		assert.NoError(t, err)
+		assert.Empty(t, kvs.KeyVersions)
+	})
+
+	t.Run("should fetch all keyversion which are not usable and lifeCycleState active", func(t *testing.T) {
+		// given
+		// when
+		kvs, err := kvStore.ListKeyVersions(ctx, store.ListKeyVersionsQuery{
+			TenantID:              tenant.ID,
+			KeyID:                 key.ID,
+			NotInProcessingStates: []model.KeyVersionProcessingState{model.KeyVersionUsable},
+			LifeCycleState:        model.KeyLifeCycleActive,
+		})
+
+		// then
+		assert.NoError(t, err)
+		assert.Len(t, kvs.KeyVersions, 2)
+		for _, kv := range kvs.KeyVersions {
+			assert.Equal(t, model.KeyVersionResealing, kv.ProcessingState)
+			assert.Equal(t, model.KeyLifeCycleActive, kv.LifeCycleState)
+		}
+	})
 }
 
 func TestListStaleKeyVersions(t *testing.T) {
@@ -782,7 +849,7 @@ func TestUpdateKeyVersionStates(t *testing.T) {
 	tenant := createTenant(t, tenantStore)
 
 	t.Run("should update processing state", func(t *testing.T) {
-		//given
+		// given
 		// seed: version "1" with revision 1 (usable)
 		key := model.NewKey(tenant.ID, "kv-update-key-"+uuid.New().String(), "K1", nil, "key-1", nil)
 		require.NoError(t, keyStore.CreateKey(ctx, key))
@@ -817,7 +884,7 @@ func TestUpdateKeyVersionStates(t *testing.T) {
 	})
 
 	t.Run("should return error if", func(t *testing.T) {
-		//given
+		// given
 		// seed: version "1" with revision 1 (usable)
 		key := model.NewKey(tenant.ID, "kv-update-key-"+uuid.New().String(), "K1", nil, "key-2", nil)
 		require.NoError(t, keyStore.CreateKey(ctx, key))

@@ -40,11 +40,12 @@ const (
 )
 
 type ListKeyVersionsQuery struct {
-	TenantID        string
-	KeyID           string
-	Version         int
-	LifeCycleState  model.KeyLifeCycleState
-	ProcessingState model.KeyVersionProcessingState
+	TenantID              string
+	KeyID                 string
+	Version               int
+	LifeCycleState        model.KeyLifeCycleState
+	ProcessingState       model.KeyVersionProcessingState
+	NotInProcessingStates []model.KeyVersionProcessingState
 	// OrderBy applies the sort keys in the given order.
 	OrderBy []KeyVersionOrder
 	Limit   int

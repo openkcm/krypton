@@ -28,6 +28,7 @@ func init() {
 	rootCmd.AddCommand(suspendCmd())
 	rootCmd.AddCommand(compromiseCmd())
 	rootCmd.AddCommand(deactivateCmd())
+	rootCmd.AddCommand(destroyCmd())
 	rootCmd.AddCommand(actionCmd())
 	rootCmd.AddCommand(yokCmd())
 }
