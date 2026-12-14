@@ -611,6 +611,13 @@ func assertTaskRetry(t *testing.T, resp orbital.TaskResponse) {
 	assert.Positive(t, resp.ReconcileAfterSec)
 }
 
+func assertCommitAndRetryStage(t *testing.T, resp orbital.TaskResponse) {
+	t.Helper()
+	assert.Equal(t, string(orbital.TaskStatusProcessing), resp.Status)
+	assert.Zero(t, resp.ReconcileAfterSec)
+	assert.Empty(t, resp.ErrorMessage)
+}
+
 func assertKeyState(t *testing.T, s store.Key, k model.Key, wantProcessing model.KeyProcessingStatus, wantLifecycle model.KeyLifeCycleState) model.Key {
 	t.Helper()
 	key, err := s.GetKeyByID(t.Context(), k.ID, k.TenantID)

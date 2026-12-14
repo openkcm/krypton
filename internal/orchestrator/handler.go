@@ -50,9 +50,13 @@ const (
 )
 
 const (
-	provisionPhase = "provision"
-	reconcilePhase = "reconcile"
-	applyPhase     = "apply"
+	provisionPhase    = "provision"
+	reconcilePhase    = "reconcile"
+	applyPhase        = "apply"
+	initializeDestroy = "initialize-destroy"
+	provisionDestroy  = "provision-destroy"
+	executeDestroy    = "execute-destroy"
+	finalizeDestroy   = "finalize-destroy"
 )
 
 var (
@@ -187,7 +191,40 @@ func DestroyHandlerConfig() HandlerConfig {
 		toState:         model.KeyLifeCycleDestroyed,
 		toStatus:        model.KeyProcessingPending,
 		skipIfCompleted: true,
-		phases:          []operatorPhase{},
+		phases: []operatorPhase{
+			{name: initializeDestroy, pipeline: keyUpsertRemotePipeline},
+			{name: provisionDestroy, pipeline: markKeyVersionDestroyingPipeline},
+			{name: executeDestroy, pipeline: markKeyVersionDestroyedPipeline},
+			{name: finalizeDestroy, pipeline: markKeyDestroyedPipeline},
+		},
+	}
+}
+
+func keyUpsertRemotePipeline(op *KeyOperator) []operatorStepFunc {
+	return []operatorStepFunc{
+		op.LoadKey,
+		op.UpsertRemoteKey,
+	}
+}
+
+func markKeyVersionDestroyingPipeline(op *KeyOperator) []operatorStepFunc {
+	return []operatorStepFunc{
+		op.LoadKey,
+		op.MarkKeyVersionsDestroying,
+	}
+}
+
+func markKeyVersionDestroyedPipeline(op *KeyOperator) []operatorStepFunc {
+	return []operatorStepFunc{
+		op.LoadKey,
+		op.MarkKeyVersionsDestroyed,
+	}
+}
+
+func markKeyDestroyedPipeline(op *KeyOperator) []operatorStepFunc {
+	return []operatorStepFunc{
+		op.LoadKey,
+		op.MarkKeyDestroyed,
 	}
 }
 

@@ -118,6 +118,7 @@ func main() {
 			orchestrator.NewTaskResolver(orchestrator.DeactivateHandlerConfig()),
 			orchestrator.NewTaskResolver(orchestrator.SuspendHandlerConfig()),
 			orchestrator.NewTaskResolver(orchestrator.CompromiseHandlerConfig()),
+			orchestrator.NewTaskResolver(orchestrator.DestroyHandlerConfig()),
 		},
 		GroupHandlers: []orchestrator.OrbitalJobGroupHandler{
 			orchestrator.NewJobGroupHandler(orchestrator.AnnounceHandlerConfig()),
@@ -125,6 +126,7 @@ func main() {
 			orchestrator.NewJobGroupHandler(orchestrator.DeactivateHandlerConfig()),
 			orchestrator.NewJobGroupHandler(orchestrator.SuspendHandlerConfig()),
 			orchestrator.NewJobGroupHandler(orchestrator.CompromiseHandlerConfig()),
+			orchestrator.NewJobGroupHandler(orchestrator.DestroyHandlerConfig()),
 		},
 		TaskHandlers: []orchestrator.OrbitalTaskHandler{
 			orchestrator.NewAnnounceTaskHandler(transactor, registry, cfg.Name),
@@ -132,6 +134,7 @@ func main() {
 			orchestrator.NewTaskHandler(orchestrator.DeactivateHandlerConfig(), transactor, registry, kpMgr, cfg),
 			orchestrator.NewTaskHandler(orchestrator.SuspendHandlerConfig(), transactor, registry, kpMgr, cfg),
 			orchestrator.NewTaskHandler(orchestrator.CompromiseHandlerConfig(), transactor, registry, kpMgr, cfg),
+			orchestrator.NewTaskHandler(orchestrator.DestroyHandlerConfig(), transactor, registry, kpMgr, cfg),
 		},
 	}, orchestratorOpts...)
 	handleErr(err, "failed to create orchestrator")

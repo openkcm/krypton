@@ -44,8 +44,8 @@ var (
 	ErrInternal                = errors.New("internal error")
 )
 
-// resealBatchSize is an initial cap on transaction duration and retry work.
-const resealBatchSize = 32
+// batchSize is an initial cap on transaction duration and retry work.
+const batchSize = 32
 
 func NewKeyOperator(
 	cfg KeyOperatorConfig,
@@ -287,14 +287,14 @@ func (m *KeyOperator) MarkKeyVersionUsable(ctx context.Context) *OrbitalOperator
 // ReconcileKeySealing advances a batch of stale key versions through resealing.
 func (m *KeyOperator) ReconcileKeySealing(ctx context.Context) *OrbitalOperatorError {
 	return m.reconcileSealing(ctx, store.ListStaleKeyVersionsQuery{
-		TenantID: m.Key.TenantID, KeyID: m.Key.ID, Limit: resealBatchSize,
+		TenantID: m.Key.TenantID, KeyID: m.Key.ID, Limit: batchSize,
 	})
 }
 
 // ReconcileChildSealing advances a batch of stale child key versions through resealing.
 func (m *KeyOperator) ReconcileChildSealing(ctx context.Context) *OrbitalOperatorError {
 	return m.reconcileSealing(ctx, store.ListStaleKeyVersionsQuery{
-		TenantID: m.Key.TenantID, ParentKeyID: m.Key.ID, Limit: resealBatchSize,
+		TenantID: m.Key.TenantID, ParentKeyID: m.Key.ID, Limit: batchSize,
 	})
 }
 
@@ -587,4 +587,199 @@ func (m *KeyOperator) isRootKey(ctx context.Context) (bool, *OrbitalOperatorErro
 		return false, m.MarkKeyFailed(ctx, fmt.Errorf("%w: key kind %s not found in hierarchy", ErrInternal, key.Kind))
 	}
 	return kspec.Role == spec.KeyRoleRoot, nil
+}
+
+func (m *KeyOperator) MarkKeyVersionsDestroying(ctx context.Context) *OrbitalOperatorError {
+	if m.Key == nil {
+		return OrbitalFail(fmt.Errorf("%w: key is nil", ErrInternal))
+	}
+	kvs := m.cfg.Stores.KeyVersions
+
+	result, err := kvs.ListKeyVersions(ctx, store.ListKeyVersionsQuery{
+		TenantID: m.Key.TenantID,
+		KeyID:    m.Key.ID,
+		NotInProcessingStates: []model.KeyVersionProcessingState{
+			model.KeyVersionDestroyed,
+			model.KeyVersionDestroying,
+		},
+		Limit: batchSize,
+	})
+	if err != nil {
+		return OrbitalContinue(err)
+	}
+
+	if len(result.KeyVersions) == 0 {
+		return nil
+	}
+
+	for _, kv := range result.KeyVersions {
+		err = m.updateKeyVersionStates(ctx, kv, model.KeyLifeCycleDestroyed, model.KeyVersionDestroying)
+		if err != nil {
+			return OrbitalContinue(err)
+		}
+	}
+
+	return OrbitalCommitAndRetryStage() // commit this pass, then rediscover remaining versions to mark.
+}
+
+func (m *KeyOperator) MarkKeyVersionsDestroyed(ctx context.Context) *OrbitalOperatorError {
+	if m.Key == nil {
+		return OrbitalFail(fmt.Errorf("%w: key is nil", ErrInternal))
+	}
+	kvs := m.cfg.Stores.KeyVersions
+
+	result, err := kvs.ListKeyVersions(ctx, store.ListKeyVersionsQuery{
+		TenantID:        m.Key.TenantID,
+		KeyID:           m.Key.ID,
+		ProcessingState: model.KeyVersionDestroying,
+		Limit:           batchSize,
+	})
+	if err != nil {
+		return OrbitalContinue(err)
+	}
+
+	if len(result.KeyVersions) == 0 {
+		return nil
+	}
+
+	isLocal, or := m.isKeyLocal(ctx)
+	if or != nil {
+		return or
+	}
+
+	isRootKey, or := m.isRootKey(ctx)
+	if or != nil {
+		return or
+	}
+
+	var cli keyversions.KeyVersionServiceClient
+	if !isLocal {
+		conn, or := m.resolveRemoteConn(ctx)
+		if or != nil {
+			return or
+		}
+		cli = keyversions.NewKeyVersionServiceClient(conn)
+	}
+
+	for _, kv := range result.KeyVersions {
+		toLifeCycleState := model.KeyLifeCycleDestroyed
+		toProcessingState := model.KeyVersionDestroyed
+
+		// if key is not local, we need to upsert the keyversion to the remote agent first
+		if !isLocal {
+			err := upsertRemoteKeyVersion(ctx, cli, kv, toLifeCycleState, toProcessingState)
+			if proto.Retryable(err) {
+				return OrbitalContinue(err)
+			}
+			if err != nil {
+				toProcessingState = model.KeyVersionDestroyFailed
+			}
+		}
+		// if key is local and not root, we need to delete the vault secret for the keyversion
+		if isLocal && !isRootKey {
+			or = m.deleteKeyVersionVault(ctx, kv)
+			if or != nil {
+				return or
+			}
+		}
+		// update the keyversion states in the store
+		err = m.updateKeyVersionStates(ctx, kv, toLifeCycleState, toProcessingState)
+		if err != nil {
+			return OrbitalContinue(err)
+		}
+	}
+
+	return OrbitalCommitAndRetryStage() // commit this pass, then rediscover remaining versions to mark.
+}
+
+func (m *KeyOperator) MarkKeyDestroyed(ctx context.Context) *OrbitalOperatorError {
+	if m.Key == nil {
+		return OrbitalFail(fmt.Errorf("%w: key is nil", ErrInternal))
+	}
+	kvs := m.cfg.Stores.KeyVersions
+
+	result, err := kvs.ListKeyVersions(ctx, store.ListKeyVersionsQuery{
+		TenantID:        m.Key.TenantID,
+		KeyID:           m.Key.ID,
+		ProcessingState: model.KeyVersionDestroyFailed,
+		Limit:           1,
+	})
+	if err != nil {
+		return OrbitalContinue(err)
+	}
+
+	if len(result.KeyVersions) > 0 {
+		return m.MarkKeyFailed(ctx, fmt.Errorf("%w: key has versions that failed to destroy", ErrInternal))
+	}
+
+	return m.MarkKeyCompleted(ctx)
+}
+
+func (m *KeyOperator) deleteKeyVersionVault(ctx context.Context, kv model.KeyVersion) *OrbitalOperatorError {
+	if m.Key == nil {
+		return OrbitalFail(fmt.Errorf("%w: key is nil", ErrInternal))
+	}
+
+	if m.cfg.Manager == nil {
+		return m.MarkKeyFailed(ctx, fmt.Errorf("%w: key processor manager is nil", ErrInternal))
+	}
+
+	_, err := m.cfg.Manager.DeleteVaultSecret(ctx, keyprocessor.DeleteVaultSecretRequest{
+		KeyVersion: kv,
+		KeyKind:    m.Key.Kind,
+	})
+	if err != nil {
+		return OrbitalContinue(err)
+	}
+
+	return nil
+}
+
+func (m *KeyOperator) updateKeyVersionStates(
+	ctx context.Context,
+	kv model.KeyVersion,
+	toLifeCycleState model.KeyLifeCycleState,
+	toProcessingState model.KeyVersionProcessingState,
+) error {
+	err := m.cfg.Stores.KeyVersions.UpdateKeyVersionStates(ctx, store.UpdateKeyVersionStatesQuery{
+		TenantID:            kv.TenantID,
+		KeyID:               kv.KeyID,
+		Version:             kv.Version,
+		Revision:            kv.Revision,
+		FromProcessingState: []model.KeyVersionProcessingState{kv.ProcessingState},
+		ToProcessingState:   toProcessingState,
+		FromLifeCycleState:  []model.KeyLifeCycleState{kv.LifeCycleState},
+		ToLifeCycleState:    toLifeCycleState,
+	})
+	return err
+}
+
+func upsertRemoteKeyVersion(
+	ctx context.Context,
+	cli keyversions.KeyVersionServiceClient,
+	kv model.KeyVersion,
+	toLifeCycleState model.KeyLifeCycleState,
+	toProcessingState model.KeyVersionProcessingState,
+) error {
+	var parentKeyID string
+	if kv.ParentKeyID != nil {
+		parentKeyID = *kv.ParentKeyID
+	}
+	var parentKeyVersion int32
+	if kv.ParentKeyVersion != nil {
+		parentKeyVersion = int32(*kv.ParentKeyVersion)
+	}
+
+	_, err := cli.UpsertKeyVersion(ctx, &keyversions.UpsertKeyVersionRequest{
+		TenantId:        kv.TenantID,
+		KeyId:           kv.KeyID,
+		Version:         int32(kv.Version),
+		Revision:        int32(kv.Revision),
+		ParentId:        parentKeyID,
+		ParentVersion:   parentKeyVersion,
+		LifecycleState:  string(toLifeCycleState),
+		ProcessingState: string(toProcessingState),
+		Labels:          kv.Labels,
+	})
+	return err
 }

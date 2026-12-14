@@ -30,6 +30,21 @@ func TestIsKnownKeyVersionState(t *testing.T) {
 			ok:    true,
 		},
 		{
+			name:  "destroying is known",
+			input: string(model.KeyVersionDestroying),
+			ok:    true,
+		},
+		{
+			name:  "destroy failed is known",
+			input: string(model.KeyVersionDestroyFailed),
+			ok:    true,
+		},
+		{
+			name:  "destroyed is known",
+			input: string(model.KeyVersionDestroyed),
+			ok:    true,
+		},
+		{
 			name:  "empty string is unknown",
 			input: "",
 			ok:    false,

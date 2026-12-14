@@ -31,6 +31,15 @@ type OrbitalOperatorError struct {
 
 var _ error = (*OrbitalOperatorError)(nil)
 
+// OrbitalCommitAndRetryStage signals that the current batch was committed
+// and the same phase should be retried immediately (zero backoff) to process
+// the next batch.
+func OrbitalCommitAndRetryStage() *OrbitalOperatorError {
+	return &OrbitalOperatorError{
+		status: orbitalStatusContinue,
+	}
+}
+
 // OrbitalContinue returns an [OrbitalOperatorError] that signals the task
 // should be retried after [RetryBackoff].
 func OrbitalContinue(err error) *OrbitalOperatorError {
