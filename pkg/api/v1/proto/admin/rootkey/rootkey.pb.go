@@ -831,9 +831,8 @@ func (x *TestProviderAuth) GetAccessToken() string {
 }
 
 type AwsKmsAuth struct {
-	state      protoimpl.MessageState `protogen:"open.v1"`
-	RoleArn    string                 `protobuf:"bytes,1,opt,name=role_arn,json=roleArn,proto3" json:"role_arn,omitempty"`
-	ExternalId string                 `protobuf:"bytes,2,opt,name=external_id,json=externalId,proto3" json:"external_id,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	RoleArn string                 `protobuf:"bytes,1,opt,name=role_arn,json=roleArn,proto3" json:"role_arn,omitempty"`
 	// Types that are valid to be assigned to CredentialSource:
 	//
 	//	*AwsKmsAuth_Runtime
@@ -877,13 +876,6 @@ func (*AwsKmsAuth) Descriptor() ([]byte, []int) {
 func (x *AwsKmsAuth) GetRoleArn() string {
 	if x != nil {
 		return x.RoleArn
-	}
-	return ""
-}
-
-func (x *AwsKmsAuth) GetExternalId() string {
-	if x != nil {
-		return x.ExternalId
 	}
 	return ""
 }
@@ -946,6 +938,7 @@ func (*AwsKmsAuth_WebIdentity) isAwsKmsAuth_CredentialSource() {}
 
 type AwsRuntimeCredentials struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
+	ExternalId    string                 `protobuf:"bytes,1,opt,name=external_id,json=externalId,proto3" json:"external_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -980,10 +973,18 @@ func (*AwsRuntimeCredentials) Descriptor() ([]byte, []int) {
 	return file_rootkey_proto_rawDescGZIP(), []int{16}
 }
 
+func (x *AwsRuntimeCredentials) GetExternalId() string {
+	if x != nil {
+		return x.ExternalId
+	}
+	return ""
+}
+
 type AwsStaticCredentials struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
 	AccessKeyId     string                 `protobuf:"bytes,1,opt,name=access_key_id,json=accessKeyId,proto3" json:"access_key_id,omitempty"`
 	SecretAccessKey string                 `protobuf:"bytes,2,opt,name=secret_access_key,json=secretAccessKey,proto3" json:"secret_access_key,omitempty"`
+	ExternalId      string                 `protobuf:"bytes,3,opt,name=external_id,json=externalId,proto3" json:"external_id,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -1028,6 +1029,13 @@ func (x *AwsStaticCredentials) GetAccessKeyId() string {
 func (x *AwsStaticCredentials) GetSecretAccessKey() string {
 	if x != nil {
 		return x.SecretAccessKey
+	}
+	return ""
+}
+
+func (x *AwsStaticCredentials) GetExternalId() string {
+	if x != nil {
+		return x.ExternalId
 	}
 	return ""
 }
@@ -1328,20 +1336,22 @@ const file_rootkey_proto_rawDesc = "" +
 	"\n" +
 	"\bprovider\"5\n" +
 	"\x10TestProviderAuth\x12!\n" +
-	"\faccess_token\x18\x01 \x01(\tR\vaccessToken\"\xce\x02\n" +
+	"\faccess_token\x18\x01 \x01(\tR\vaccessToken\"\xad\x02\n" +
 	"\n" +
 	"AwsKmsAuth\x12\x19\n" +
-	"\brole_arn\x18\x01 \x01(\tR\aroleArn\x12\x1f\n" +
-	"\vexternal_id\x18\x02 \x01(\tR\n" +
-	"externalId\x12K\n" +
+	"\brole_arn\x18\x01 \x01(\tR\aroleArn\x12K\n" +
 	"\aruntime\x18\x03 \x01(\v2/.krypton.v1.admin.rootkey.AwsRuntimeCredentialsH\x00R\aruntime\x12H\n" +
 	"\x06static\x18\x04 \x01(\v2..krypton.v1.admin.rootkey.AwsStaticCredentialsH\x00R\x06static\x12X\n" +
 	"\fweb_identity\x18\x05 \x01(\v23.krypton.v1.admin.rootkey.AwsWebIdentityCredentialsH\x00R\vwebIdentityB\x13\n" +
-	"\x11credential_source\"\x17\n" +
-	"\x15AwsRuntimeCredentials\"f\n" +
+	"\x11credential_source\"8\n" +
+	"\x15AwsRuntimeCredentials\x12\x1f\n" +
+	"\vexternal_id\x18\x01 \x01(\tR\n" +
+	"externalId\"\x87\x01\n" +
 	"\x14AwsStaticCredentials\x12\"\n" +
 	"\raccess_key_id\x18\x01 \x01(\tR\vaccessKeyId\x12*\n" +
-	"\x11secret_access_key\x18\x02 \x01(\tR\x0fsecretAccessKey\"\xb6\x01\n" +
+	"\x11secret_access_key\x18\x02 \x01(\tR\x0fsecretAccessKey\x12\x1f\n" +
+	"\vexternal_id\x18\x03 \x01(\tR\n" +
+	"externalId\"\xb6\x01\n" +
 	"\x19AwsWebIdentityCredentials\x12%\n" +
 	"\x0etoken_endpoint\x18\x01 \x01(\tR\rtokenEndpoint\x12\x1b\n" +
 	"\tclient_id\x18\x02 \x01(\tR\bclientId\x12#\n" +
