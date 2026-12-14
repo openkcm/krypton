@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -37,6 +38,8 @@ import (
 	"gopkg.in/yaml.v3"
 
 	_ "github.com/lib/pq"
+
+	kmip "github.com/ovh/kmip-go"
 
 	"github.com/openkcm/krypton/internal/config"
 	"github.com/openkcm/krypton/internal/cryptor"
@@ -612,8 +615,34 @@ func assertKMIPKeyNotFound(t *testing.T, cli *kmipclient.Client, tenantID, keyID
 // getKMIPKey retrieves key material from the KMIP endpoint of the specified region.
 func getKMIPKey(t *testing.T, cli *kmipclient.Client, tenantID, keyID string) (*payloads.GetResponsePayload, error) {
 	t.Helper()
-	uid := tenantID + ":" + keyID + ":1"
+	return getKMIPKeyVersion(t, cli, tenantID, keyID, 1)
+}
+
+// getKMIPKeyVersion retrieves a specific key version from the KMIP endpoint of the specified region.
+func getKMIPKeyVersion(t *testing.T, cli *kmipclient.Client, tenantID, keyID string, version int) (*payloads.GetResponsePayload, error) {
+	t.Helper()
+	uid := tenantID + ":" + keyID + ":" + strconv.Itoa(version)
 	return cli.Get(uid).ExecContext(t.Context())
+}
+
+// assertKMIPKeyMaterial fetches a key version from the KMIP endpoint and returns its raw material.
+func assertKMIPKeyMaterial(t *testing.T, cli *kmipclient.Client, tenantID, keyID string, version int) []byte {
+	t.Helper()
+	resp, err := getKMIPKeyVersion(t, cli, tenantID, keyID, version)
+	require.NoError(t, err, "Get %s:%d", keyID, version)
+	sk, ok := resp.Object.(*kmip.SymmetricKey)
+	require.True(t, ok, "object type = %T", resp.Object)
+	mat, err := sk.KeyMaterial()
+	require.NoError(t, err)
+	return bytes.Clone(mat)
+}
+
+// assertKMIPKeyVersionNotFound asserts that the KMIP endpoint does not serve the key version.
+func assertKMIPKeyVersionNotFound(t *testing.T, cli *kmipclient.Client, tenantID, keyID string, version int) {
+	t.Helper()
+	resp, err := getKMIPKeyVersion(t, cli, tenantID, keyID, version)
+	assert.Error(t, err, "Get %s:%d", keyID, version)
+	assert.Nil(t, resp, "expected nil key when not found")
 }
 
 // suspendKey transitions a key (and optionally its children) to Suspended state.
@@ -1369,6 +1398,41 @@ func destroyKey(t *testing.T, cli keys.KeyServiceClient, tenantID, keyID string,
 func destroyKeyCli(t *testing.T, homeDir, port, tenantID, keyID string, cascading bool) string {
 	t.Helper()
 	return keyActionCli(t, "destroy", homeDir, port, tenantID, keyID, cascading)
+}
+
+// rotateKeyCli rotates a key via the CLI binary and returns the job group ID.
+func rotateKeyCli(t *testing.T, homeDir, port, tenantID, keyID string, cascading bool) string {
+	t.Helper()
+	return keyActionCli(t, "rotate", homeDir, port, tenantID, keyID, cascading)
+}
+
+// runCliExpectError runs the CLI binary, requires it to fail, and returns its combined output.
+func runCliExpectError(t *testing.T, homeDir string, args ...string) string {
+	t.Helper()
+	output, err := newCLICommand(t.Context(), homeDir, args...).CombinedOutput()
+	require.Error(t, err, "command should fail, output: %s", string(output))
+	return string(output)
+}
+
+// assertLatestVersion asserts that the newest revision of the key's newest version
+// has the expected version, is usable, and, if given, is sealed under the expected parent version.
+func assertLatestVersion(t *testing.T, kvs store.KeyVersion, tenantID, keyID string, wantVersion int, wantParentVersion *int) {
+	t.Helper()
+	res, err := kvs.ListKeyVersions(t.Context(), store.ListKeyVersionsQuery{
+		TenantID: tenantID,
+		KeyID:    keyID,
+		OrderBy:  []store.KeyVersionOrder{store.KeyVersionOrderVersionDesc, store.KeyVersionOrderRevisionDesc},
+		Limit:    1,
+	})
+	require.NoError(t, err)
+	require.Len(t, res.KeyVersions, 1, "key %s has no versions", keyID)
+	latest := res.KeyVersions[0]
+	assert.Equal(t, wantVersion, latest.Version, "key %s version", keyID)
+	assert.Equal(t, model.KeyVersionUsable, latest.ProcessingState, "key %s version processing state", keyID)
+	if wantParentVersion != nil {
+		require.NotNil(t, latest.ParentKeyVersion, "key %s has no parent version", keyID)
+		assert.Equal(t, *wantParentVersion, *latest.ParentKeyVersion, "key %s parent version", keyID)
+	}
 }
 
 func keyActionCli(t *testing.T, action, homeDir, port, tenantID, keyID string, cascading bool) string {

@@ -25,6 +25,7 @@ func TestRotateKey(t *testing.T) {
 	db := createDatabase(t)
 	require.NoError(t, storesql.Migrate(ctx, db, storesql.Root))
 	keyStore := storesql.NewKeyStore(db)
+	kvStore := storesql.NewKeyVersionStore(db)
 	tenantStore := storesql.NewTenantStore(db)
 	cfg := config.RootConfig{Hierarchy: defaultTestHierarchy()}
 	svc := keypb.NewKeyService(
@@ -126,7 +127,7 @@ func TestRotateKey(t *testing.T) {
 			tenant := createTenant(t, tenantStore)
 			for _, processing := range []model.KeyProcessingStatus{model.KeyProcessingCompleted, model.KeyProcessingFailed} {
 				root := newTestKey(t, keyStore, tenant.ID, "K0", nil, model.KeyLifeCycleActive, processing)
-				newTestKey(t, keyStore, tenant.ID, "K1", &root.ID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
+				newTestKeyWithMaterial(t, keyStore, kvStore, tenant.ID, "K1", &root.ID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
 
 				// when
 				res, err := svc.RotateKey(ctx, &keypb.RotateKeyRequest{
@@ -162,6 +163,45 @@ func TestRotateKey(t *testing.T) {
 		assertErrorDetails(t, proto.Code_ERROR_CODE_ABORT, err)
 	})
 
+	t.Run("should reject keys without material", func(t *testing.T) {
+		tts := []struct {
+			name     string
+			versions []model.KeyVersionProcessingState
+		}{
+			{name: "no version"},
+			{name: "only an activating version", versions: []model.KeyVersionProcessingState{model.KeyVersionActivating}},
+		}
+		for _, tt := range tts {
+			t.Run(tt.name, func(t *testing.T) {
+				for _, processing := range []model.KeyProcessingStatus{model.KeyProcessingCompleted, model.KeyProcessingFailed} {
+					// given
+					spy := &spyJobGroupPreparer{}
+					svc := keypb.NewKeyService(cfg, storesql.NewTransactor(db), keyStore, spy, nil)
+					tenant := createTenant(t, tenantStore)
+					root := newActiveRoot(t, tenant.ID)
+					key := newTestKey(t, keyStore, tenant.ID, "K1", &root.ID, model.KeyLifeCycleActive, processing)
+					for i, state := range tt.versions {
+						kv := model.NewKeyVersion(tenant.ID, key.ID, i+1, &root.ID, nil)
+						kv.ProcessingState = state
+						_, err := kvStore.CreateKeyVersion(ctx, store.CreateKeyVersionQuery{KeyVersion: kv})
+						require.NoError(t, err)
+					}
+
+					// when
+					res, err := svc.RotateKey(ctx, &keypb.RotateKeyRequest{TenantId: tenant.ID, Id: key.ID})
+
+					// then
+					require.Error(t, err)
+					assert.Nil(t, res)
+					assert.Equal(t, codes.FailedPrecondition, status.Code(err))
+					assertErrorDetails(t, proto.Code_ERROR_CODE_ABORT, err)
+					assertKeyUnchanged(t, keyStore, key)
+					assert.Empty(t, spy.groups)
+				}
+			})
+		}
+	})
+
 	t.Run("should return error if key is not eligible for rotation", func(t *testing.T) {
 		tts := []struct {
 			name       string
@@ -183,7 +223,7 @@ func TestRotateKey(t *testing.T) {
 					// given
 					tenant := createTenant(t, tenantStore)
 					root := newActiveRoot(t, tenant.ID)
-					key := newTestKey(t, keyStore, tenant.ID, "K1", &root.ID, tt.state, tt.processing)
+					key := newTestKeyWithMaterial(t, keyStore, kvStore, tenant.ID, "K1", &root.ID, tt.state, tt.processing)
 
 					// when
 					res, err := svc.RotateKey(ctx, &keypb.RotateKeyRequest{
@@ -221,8 +261,8 @@ func TestRotateKey(t *testing.T) {
 				// given
 				tenant := createTenant(t, tenantStore)
 				root := newActiveRoot(t, tenant.ID)
-				parent := newTestKey(t, keyStore, tenant.ID, "K1", &root.ID, tt.parentState, tt.parentProcessing)
-				key := newTestKey(t, keyStore, tenant.ID, "K2", &parent.ID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
+				parent := newTestKeyWithMaterial(t, keyStore, kvStore, tenant.ID, "K1", &root.ID, tt.parentState, tt.parentProcessing)
+				key := newTestKeyWithMaterial(t, keyStore, kvStore, tenant.ID, "K2", &parent.ID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
 
 				// when
 				res, err := svc.RotateKey(ctx, &keypb.RotateKeyRequest{TenantId: tenant.ID, Id: key.ID})
@@ -239,8 +279,8 @@ func TestRotateKey(t *testing.T) {
 				// given
 				tenant := createTenant(t, tenantStore)
 				grandparent := newTestKey(t, keyStore, tenant.ID, "K0", nil, tt.parentState, tt.parentProcessing)
-				parent := newTestKey(t, keyStore, tenant.ID, "K1", &grandparent.ID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
-				key := newTestKey(t, keyStore, tenant.ID, "K2", &parent.ID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
+				parent := newTestKeyWithMaterial(t, keyStore, kvStore, tenant.ID, "K1", &grandparent.ID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
+				key := newTestKeyWithMaterial(t, keyStore, kvStore, tenant.ID, "K2", &parent.ID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
 
 				// when
 				res, err := svc.RotateKey(ctx, &keypb.RotateKeyRequest{TenantId: tenant.ID, Id: key.ID})
@@ -263,8 +303,8 @@ func TestRotateKey(t *testing.T) {
 				svc := keypb.NewKeyService(cfg, storesql.NewTransactor(db), keyStore, spy, nil)
 				tenant := createTenant(t, tenantStore)
 				root := newActiveRoot(t, tenant.ID)
-				key := newTestKey(t, keyStore, tenant.ID, "K1", &root.ID, model.KeyLifeCycleActive, processing)
-				child := newTestKey(t, keyStore, tenant.ID, "K2", &key.ID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
+				key := newTestKeyWithMaterial(t, keyStore, kvStore, tenant.ID, "K1", &root.ID, model.KeyLifeCycleActive, processing)
+				child := newTestKeyWithMaterial(t, keyStore, kvStore, tenant.ID, "K2", &key.ID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
 
 				// when
 				res, err := svc.RotateKey(ctx, &keypb.RotateKeyRequest{TenantId: tenant.ID, Id: key.ID})
@@ -294,6 +334,7 @@ func TestRotateKey(t *testing.T) {
 		//     └── K1 (active + completed)        ← rotated, layer 1
 		//           ├── K2 (active + completed)  ← rotated, layer 2
 		//           ├── K2 (active + failed)     ← rotated, layer 2
+		//           ├── K2 (failed, no material) ← claimed, the handler fails it
 		//           ├── K2 (active + pending)    ← excluded
 		//           └── K2 (suspended)           ← excluded
 		//                 └── K3 (active)        ← excluded with its parent
@@ -301,12 +342,14 @@ func TestRotateKey(t *testing.T) {
 		svc := keypb.NewKeyService(cfg, storesql.NewTransactor(db), keyStore, spy, nil)
 		tenant := createTenant(t, tenantStore)
 		root := newActiveRoot(t, tenant.ID)
-		key := newTestKey(t, keyStore, tenant.ID, "K1", &root.ID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
-		completed := newTestKey(t, keyStore, tenant.ID, "K2", &key.ID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
-		failed := newTestKey(t, keyStore, tenant.ID, "K2", &key.ID, model.KeyLifeCycleActive, model.KeyProcessingFailed)
-		pending := newTestKey(t, keyStore, tenant.ID, "K2", &key.ID, model.KeyLifeCycleActive, model.KeyProcessingPending)
-		suspended := newTestKey(t, keyStore, tenant.ID, "K2", &key.ID, model.KeyLifeCycleSuspended, model.KeyProcessingCompleted)
-		excluded := newTestKey(t, keyStore, tenant.ID, "K3", &suspended.ID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
+		key := newTestKeyWithMaterial(t, keyStore, kvStore, tenant.ID, "K1", &root.ID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
+		completed := newTestKeyWithMaterial(t, keyStore, kvStore, tenant.ID, "K2", &key.ID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
+		failed := newTestKeyWithMaterial(t, keyStore, kvStore, tenant.ID, "K2", &key.ID, model.KeyLifeCycleActive, model.KeyProcessingFailed)
+		// Only the target key is checked for material here; descendants are guarded by the rotate handler.
+		noMaterial := newTestKey(t, keyStore, tenant.ID, "K2", &key.ID, model.KeyLifeCycleActive, model.KeyProcessingFailed)
+		pending := newTestKeyWithMaterial(t, keyStore, kvStore, tenant.ID, "K2", &key.ID, model.KeyLifeCycleActive, model.KeyProcessingPending)
+		suspended := newTestKeyWithMaterial(t, keyStore, kvStore, tenant.ID, "K2", &key.ID, model.KeyLifeCycleSuspended, model.KeyProcessingCompleted)
+		excluded := newTestKeyWithMaterial(t, keyStore, kvStore, tenant.ID, "K3", &suspended.ID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
 
 		// when
 		res, err := svc.RotateKey(ctx, &keypb.RotateKeyRequest{
@@ -319,7 +362,7 @@ func TestRotateKey(t *testing.T) {
 		require.NoError(t, err)
 		require.NotNil(t, res)
 		assertKeyUnchanged(t, keyStore, root)
-		for _, k := range []model.Key{key, completed, failed} {
+		for _, k := range []model.Key{key, completed, failed, noMaterial} {
 			assertKeyStatus(t, keyStore, k, model.KeyLifeCycleActive, model.KeyProcessingRotating)
 		}
 		for _, k := range []model.Key{pending, suspended, excluded} {
@@ -332,7 +375,7 @@ func TestRotateKey(t *testing.T) {
 		assert.Equal(t, jobGroupLabels(tenant.ID, key.ID, true), group.Labels)
 		require.Len(t, group.Jobs, 2)
 		assertJobDataContainsKeys(t, group.Jobs[0].Data, key.ID)
-		assertJobDataContainsKeys(t, group.Jobs[1].Data, completed.ID, failed.ID)
+		assertJobDataContainsKeys(t, group.Jobs[1].Data, completed.ID, failed.ID, noMaterial.ID)
 		for _, job := range group.Jobs {
 			assert.Equal(t, orchestrator.RotateKey, job.Type)
 			assertJobDataTenantID(t, job.Data, tenant.ID)
@@ -343,7 +386,7 @@ func TestRotateKey(t *testing.T) {
 		// given
 		tenant := createTenant(t, tenantStore)
 		root := newActiveRoot(t, tenant.ID)
-		key := newTestKey(t, keyStore, tenant.ID, "K1", &root.ID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
+		key := newTestKeyWithMaterial(t, keyStore, kvStore, tenant.ID, "K1", &root.ID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
 		req := &keypb.RotateKeyRequest{TenantId: tenant.ID, Id: key.ID}
 		_, err := svc.RotateKey(ctx, req)
 		require.NoError(t, err)
@@ -368,7 +411,7 @@ func TestRotateKey(t *testing.T) {
 		svc := keypb.NewKeyService(cfg, transactor, keyStore, &noopJobGroupPreparer{}, nil)
 		tenant := createTenant(t, tenantStore)
 		root := newActiveRoot(t, tenant.ID)
-		key := newTestKey(t, keyStore, tenant.ID, "K1", &root.ID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
+		key := newTestKeyWithMaterial(t, keyStore, kvStore, tenant.ID, "K1", &root.ID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
 
 		// when
 		res, err := svc.RotateKey(ctx, &keypb.RotateKeyRequest{TenantId: tenant.ID, Id: key.ID})
@@ -392,7 +435,7 @@ func TestRotateKey(t *testing.T) {
 		)
 		tenant := createTenant(t, tenantStore)
 		root := newActiveRoot(t, tenant.ID)
-		key := newTestKey(t, keyStore, tenant.ID, "K1", &root.ID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
+		key := newTestKeyWithMaterial(t, keyStore, kvStore, tenant.ID, "K1", &root.ID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
 
 		// when
 		res, err := svc.RotateKey(ctx, &keypb.RotateKeyRequest{TenantId: tenant.ID, Id: key.ID})
@@ -417,4 +460,16 @@ func assertKeyStatus(t *testing.T, ks store.Key, key model.Key, state model.KeyL
 func assertKeyUnchanged(t *testing.T, ks store.Key, key model.Key) {
 	t.Helper()
 	assertKeyStatus(t, ks, key, key.LifeCycleState, key.KeyProcessingState.Status)
+}
+
+// newTestKeyWithMaterial creates a key with a usable first version, so it has
+// material to rotate.
+func newTestKeyWithMaterial(t *testing.T, ks store.Key, kvs store.KeyVersion, tenantID, kind string, parentID *string, state model.KeyLifeCycleState, processing model.KeyProcessingStatus) model.Key {
+	t.Helper()
+	key := newTestKey(t, ks, tenantID, kind, parentID, state, processing)
+	_, err := kvs.CreateKeyVersion(t.Context(), store.CreateKeyVersionQuery{
+		KeyVersion: model.NewKeyVersion(tenantID, key.ID, 1, parentID, nil),
+	})
+	require.NoError(t, err)
+	return key
 }

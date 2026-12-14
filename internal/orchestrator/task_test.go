@@ -827,26 +827,46 @@ func TestRotate_Heal(t *testing.T) {
 		})
 	})
 
-	t.Run("activation failed -> rotate", func(t *testing.T) {
-		// newChildOfEmptyParent returns a child whose activation failed because
-		// its parent has no usable version, leaving no child version behind.
-		newChildOfEmptyParent := func(t *testing.T, env *taskTestEnv, pc parentChain) (model.Key, model.Key) {
-			t.Helper()
-			parent := createKey(t, env.rootKs, model.Key{
-				TenantID: env.tenant.ID, Kind: "K1", ParentID: &pc.key0.ID, ManagedBy: rootName,
-				LifeCycleState:     model.KeyLifeCycleActive,
-				KeyProcessingState: model.KeyProcessingState{Status: model.KeyProcessingCompleted},
-			})
-			child := createKeyWithState(t, env.rootKs, env.tenant.ID, parent.ID, rootName, model.KeyLifeCycleActive)
-			assertTaskFailed(t, runTask(t, env.handler(t, orchestrator.ActivateHandlerConfig()), taskDataForKey(t, child)))
-			assertKeyState(t, env.rootKs, child, model.KeyProcessingFailed, model.KeyLifeCycleActive)
-			assertVersionCount(t, env.rootKvs, child, 0)
-			return parent, child
-		}
+	// A key that never finished activation has no material to rotate; it is
+	// healed through activation instead.
+	activationFailed := func(t *testing.T) (*taskTestEnv, model.Key, model.Key) {
+		t.Helper()
+		env, pc := newPublicationEnv(t)
+		parent := createKey(t, env.rootKs, model.Key{
+			TenantID: env.tenant.ID, Kind: "K1", ParentID: &pc.key0.ID, ManagedBy: rootName,
+			LifeCycleState:     model.KeyLifeCycleActive,
+			KeyProcessingState: model.KeyProcessingState{Status: model.KeyProcessingCompleted},
+		})
+		child := createKeyWithState(t, env.rootKs, env.tenant.ID, parent.ID, rootName, model.KeyLifeCycleActive)
+		// The parent has no usable version, so activation fails before creating one.
+		assertTaskFailed(t, runTask(t, env.handler(t, orchestrator.ActivateHandlerConfig()), taskDataForKey(t, child)))
+		assertKeyState(t, env.rootKs, child, model.KeyProcessingFailed, model.KeyLifeCycleActive)
+		assertVersionCount(t, env.rootKvs, child, 0)
+		// Resolve the cause.
+		createMaterialVersion(t, env, parent, 1, pc.kv0)
+		return env, parent, child
+	}
+	// activationFailedRemotely leaves an activating first version behind
+	// because the agent was unreachable.
+	activationFailedRemotely := func(t *testing.T) (*taskTestEnv, *agentServer, *grpcconn.Registry, model.Key) {
+		t.Helper()
+		env, pc := newPublicationEnv(t)
+		agent, _ := startRemoteAgent(t, env, rootName)
+		seedAgentTenant(t, agent.db, env.tenant.ID)
+		registry := newRegistry(t, "agent-1", agent)
+		key := createKeyWithState(t, env.rootKs, env.tenant.ID, pc.key1.ID, "agent-1", model.KeyLifeCycleActive)
+		assertTaskFailed(t, runTask(t,
+			env.handlerWith(orchestrator.ActivateHandlerConfig(), nil, emptyRegistry(t), nil),
+			taskDataForKey(t, key),
+		))
+		assertKeyState(t, env.rootKs, key, model.KeyProcessingFailed, model.KeyLifeCycleActive)
+		assert.Equal(t, model.KeyVersionActivating, getKeyVersion(t, env.rootKvs, key, 1, 1).ProcessingState)
+		return env, agent, registry, key
+	}
 
-		t.Run("should fail again without side effects while the cause persists", func(t *testing.T) {
-			env, pc := newPublicationEnv(t)
-			_, child := newChildOfEmptyParent(t, env, pc)
+	t.Run("activation failed -> rotate", func(t *testing.T) {
+		t.Run("should fail without side effects when no version exists", func(t *testing.T) {
+			env, _, child := activationFailed(t)
 			claimKey(t, env, child, rotate, rotateFilters...)
 
 			resp := runTask(t, env.handler(t, rotate), taskDataForKey(t, child))
@@ -856,36 +876,63 @@ func TestRotate_Heal(t *testing.T) {
 			assertVersionCount(t, env.rootKvs, child, 0)
 		})
 
-		t.Run("should create the first version once the cause is resolved", func(t *testing.T) {
-			env, pc := newPublicationEnv(t)
-			parent, child := newChildOfEmptyParent(t, env, pc)
-			parentKV := createMaterialVersion(t, env, parent, 1, pc.kv0)
-			req := claimKey(t, env, child, rotate, rotateFilters...)
+		t.Run("should fail without touching the activating first version", func(t *testing.T) {
+			env, agent, registry, key := activationFailedRemotely(t)
+			claimKey(t, env, key, rotate, rotateFilters...)
 
-			runTaskToCompletion(t, env.handler(t, rotate), &req)
+			resp := runTask(t, env.handlerWith(rotate, nil, registry, nil), taskDataForKey(t, key))
+
+			assertTaskFailed(t, resp)
+			assertKeyState(t, env.rootKs, key, model.KeyProcessingFailed, model.KeyLifeCycleActive)
+			assertVersionCount(t, env.rootKvs, key, 1)
+			assert.Equal(t, model.KeyVersionActivating, getKeyVersion(t, env.rootKvs, key, 1, 1).ProcessingState)
+			assertVersionCount(t, agent.kvStore, key, 0)
+		})
+
+		t.Run("should fail a descendant without material during cascading rotation", func(t *testing.T) {
+			env, parent, child := activationFailed(t)
+			_, err := orchestrator.ApplyKeyAction(t.Context(), store.Stores{Keys: env.rootKs}, &stubPreparer{},
+				orchestrator.ApplyKeyActionRequest{
+					TenantID: parent.TenantID, KeyID: parent.ID, KeyFilters: rotateFilters,
+					HandlerConfig: rotate, Cascading: true,
+				})
+			require.NoError(t, err)
+			assertKeyState(t, env.rootKs, child, model.KeyProcessingRotating, model.KeyLifeCycleActive)
+			parentReq := newTaskRequest(t, parent)
+			runTaskToCompletion(t, env.handler(t, rotate), &parentReq)
+
+			resp := runTask(t, env.handler(t, rotate), taskDataForKey(t, child))
+
+			assertTaskFailed(t, resp)
+			assertKeyState(t, env.rootKs, child, model.KeyProcessingFailed, model.KeyLifeCycleActive)
+			assertVersionCount(t, env.rootKvs, child, 0)
+			assertKeyState(t, env.rootKs, parent, model.KeyProcessingCompleted, model.KeyLifeCycleActive)
+			assert.Equal(t, model.KeyVersionUsable, getKeyVersion(t, env.rootKvs, parent, 2, 1).ProcessingState)
+		})
+	})
+
+	t.Run("activation failed -> activate", func(t *testing.T) {
+		activate := orchestrator.ActivateHandlerConfig()
+
+		t.Run("should create the first version", func(t *testing.T) {
+			env, parent, child := activationFailed(t)
+			req := claimKey(t, env, child, activate, activeFilter)
+
+			runTaskToCompletion(t, env.handler(t, activate), &req)
 
 			kv := assertKeyVersionCreated(t, env.rootKvs, child.TenantID, child.ID)
 			assert.Equal(t, 1, kv.Version)
-			assert.Equal(t, new(parentKV.Version), kv.ParentKeyVersion)
+			assert.Equal(t, parent.ID, *kv.ParentKeyID)
+			assert.Equal(t, new(1), kv.ParentKeyVersion)
 			assert.NotEmpty(t, material(t, env.mgr, child, 1))
 			assertKeyState(t, env.rootKs, child, model.KeyProcessingCompleted, model.KeyLifeCycleActive)
 		})
 
 		t.Run("should reuse the activating first version", func(t *testing.T) {
-			env, pc := newPublicationEnv(t)
-			agent, _ := startRemoteAgent(t, env, rootName)
-			seedAgentTenant(t, agent.db, env.tenant.ID)
-			registry := newRegistry(t, "agent-1", agent)
-			key := createKeyWithState(t, env.rootKs, env.tenant.ID, pc.key1.ID, "agent-1", model.KeyLifeCycleActive)
-			// The agent is unreachable, so the first version is left activating.
-			assertTaskFailed(t, runTask(t,
-				env.handlerWith(orchestrator.ActivateHandlerConfig(), nil, emptyRegistry(t), nil),
-				taskDataForKey(t, key),
-			))
-			assert.Equal(t, model.KeyVersionActivating, getKeyVersion(t, env.rootKvs, key, 1, 1).ProcessingState)
-			req := claimKey(t, env, key, rotate, rotateFilters...)
+			env, agent, registry, key := activationFailedRemotely(t)
+			req := claimKey(t, env, key, activate, activeFilter)
 
-			runTaskToCompletion(t, env.handlerWith(rotate, nil, registry, nil), &req)
+			runTaskToCompletion(t, env.handlerWith(activate, nil, registry, nil), &req)
 
 			rootKV := assertKeyVersionCreated(t, env.rootKvs, key.TenantID, key.ID)
 			agentKV := assertKeyVersionCreated(t, agent.kvStore, key.TenantID, key.ID)
@@ -1003,6 +1050,12 @@ var rotateFilters = []orchestrator.KeyFilter{{
 	LifeCycleState: model.KeyLifeCycleActive,
 	Status:         []model.KeyProcessingStatus{model.KeyProcessingCompleted, model.KeyProcessingFailed},
 }}
+
+// activeFilter mirrors the ActivateKey API filter for active keys.
+var activeFilter = orchestrator.KeyFilter{
+	LifeCycleState: model.KeyLifeCycleActive,
+	Status:         []model.KeyProcessingStatus{model.KeyProcessingCompleted, model.KeyProcessingFailed},
+}
 
 var suspendedFilter = orchestrator.KeyFilter{
 	LifeCycleState: model.KeyLifeCycleSuspended,

@@ -462,7 +462,7 @@ func TestValidator_ValidateKeyHierarchy(t *testing.T) {
 	}
 }
 
-func TestValidator_ValidateRotatableKey(t *testing.T) {
+func TestValidator_ValidatKeyRotatable(t *testing.T) {
 	errBoom := errors.New("boom")
 
 	hierarchy := spec.KeyHierarchy{
@@ -510,9 +510,75 @@ func TestValidator_ValidateRotatableKey(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			keys := keyStoreReturning(tc.key, tc.getKeyErr)
-			step := validator.ValidateRotatableKey(validUUID, validUUID, hierarchy)
+			step := validator.ValidateKeyRotatable(validUUID, validUUID, hierarchy)
 			err := step(t.Context(), store.Stores{Tenants: tenantFound(), Keys: keys})
 
+			if tc.wantNil {
+				assert.NoError(t, err)
+				return
+			}
+			if !assert.Error(t, err) {
+				return
+			}
+			for _, s := range tc.wantErrIs {
+				assert.ErrorIs(t, err, s)
+			}
+		})
+	}
+}
+
+// stubKeyVersionStore implements only ListKeyVersions; other methods panic.
+type stubKeyVersionStore struct {
+	store.KeyVersion
+
+	listKeyVersions func(ctx context.Context, q store.ListKeyVersionsQuery) (store.ListKeyVersionsResult, error)
+}
+
+func (s *stubKeyVersionStore) ListKeyVersions(ctx context.Context, q store.ListKeyVersionsQuery) (store.ListKeyVersionsResult, error) {
+	return s.listKeyVersions(ctx, q)
+}
+
+func TestValidator_ValidateKeyHasMaterial(t *testing.T) {
+	errBoom := errors.New("boom")
+
+	tests := []struct {
+		name      string
+		versions  []model.KeyVersion
+		listErr   error
+		wantNil   bool
+		wantErrIs []error
+	}{
+		{
+			name:      "generic store error",
+			listErr:   errBoom,
+			wantErrIs: []error{errBoom},
+		},
+		{
+			name:      "no usable version",
+			wantErrIs: []error{validator.ErrNoKeyMaterial},
+		},
+		{
+			name:     "usable version",
+			versions: []model.KeyVersion{{Version: 1, ProcessingState: model.KeyVersionUsable}},
+			wantNil:  true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var got store.ListKeyVersionsQuery
+			versions := &stubKeyVersionStore{
+				listKeyVersions: func(_ context.Context, q store.ListKeyVersionsQuery) (store.ListKeyVersionsResult, error) {
+					got = q
+					return store.ListKeyVersionsResult{KeyVersions: tc.versions}, tc.listErr
+				},
+			}
+			step := validator.ValidateKeyHasMaterial(validUUID, "key-id")
+			err := step(t.Context(), store.Stores{Tenants: tenantFound(), KeyVersions: versions})
+
+			assert.Equal(t, store.ListKeyVersionsQuery{
+				TenantID: validUUID, KeyID: "key-id", ProcessingState: model.KeyVersionUsable, Limit: 1,
+			}, got)
 			if tc.wantNil {
 				assert.NoError(t, err)
 				return

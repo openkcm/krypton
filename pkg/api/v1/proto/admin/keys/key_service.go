@@ -395,7 +395,8 @@ func (s *KeyService) RotateKey(ctx context.Context, req *RotateKeyRequest) (*Rot
 	err := store.ChainTransaction(ctx, s.transactor,
 		validator.ValidateTenant(tenantID),
 		validator.ValidateKeyParents(tenantID, keyID),
-		validator.ValidateRotatableKey(tenantID, keyID, s.config.Hierarchy),
+		validator.ValidateKeyRotatable(tenantID, keyID, s.config.Hierarchy),
+		validator.ValidateKeyHasMaterial(tenantID, keyID),
 		func(ctx context.Context, stores store.Stores) error {
 			grp, err := orchestrator.ApplyKeyAction(ctx, stores, s.preparer, orchestrator.ApplyKeyActionRequest{
 				TenantID:      tenantID,
@@ -404,7 +405,6 @@ func (s *KeyService) RotateKey(ctx context.Context, req *RotateKeyRequest) (*Rot
 				KeyFilters: []orchestrator.KeyFilter{
 					{
 						LifeCycleState: model.KeyLifeCycleActive,
-						// Failed keys are accepted so a failed activation or rotation can be healed.
 						Status: []model.KeyProcessingStatus{
 							model.KeyProcessingCompleted,
 							model.KeyProcessingFailed,
