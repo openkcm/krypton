@@ -35,10 +35,11 @@ type awsAuth interface {
 }
 
 func (m *Auth) method() (awsAuth, error) {
+	if m == nil {
+		return nil, ErrNoAuthMethod
+	}
 	var method awsAuth
 	switch {
-	case m == nil:
-		return nil, ErrNoAuthMethod
 	case m.Static != nil && m.WebIdentity != nil:
 		return nil, ErrMultipleAuthMethods
 	case m.Static != nil:
