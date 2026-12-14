@@ -46,7 +46,8 @@ func mapToProtoErr(err error) error {
 		validator.ErrInvalidKeyKind,
 		validator.ErrNonRootKey,
 		validator.ErrRootKeyParent,
-		validator.ErrParentKeyAdjacency):
+		validator.ErrParentKeyAdjacency,
+		validator.ErrRootKeyRotation):
 		return proto.ErrDetailsWithCode(
 			status.New(codes.InvalidArgument, err.Error()),
 			proto.Code_ERROR_CODE_ABORT,

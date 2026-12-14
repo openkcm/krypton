@@ -25,6 +25,7 @@ var (
 	ErrRootKeyParent              = errors.New("root key cannot have a parent")
 	ErrParentInvalidState         = errors.New("parent key is not in a valid state")
 	ErrParentKeyAdjacency         = errors.New("key is not adjacent to parent key")
+	ErrRootKeyRotation            = errors.New("root key material must be rotated through its provider")
 
 	ErrFailedToGetTenant       = errors.New("failed to get tenant")
 	ErrFailedToGetParentKeys   = errors.New("failed to get parent keys")
@@ -192,6 +193,25 @@ func ValidateKeyParents(tenantID, keyID string) store.TransactionFunc {
 				parent.KeyProcessingState.Status != model.KeyProcessingCompleted {
 				return ErrParentKeyTransientState
 			}
+		}
+		return nil
+	}
+}
+
+// ValidateRotatableKey returns a transaction step that rejects keys whose
+// material cannot be rotated by krypton, such as root keys.
+func ValidateRotatableKey(tenantID, keyID string, h spec.KeyHierarchy) store.TransactionFunc {
+	return func(ctx context.Context, stores store.Stores) error {
+		key, err := stores.Keys.GetKeyByID(ctx, keyID, tenantID)
+		if err != nil {
+			return err
+		}
+		keySpec, ok := h.FindKeySpec(key.Kind)
+		if !ok {
+			return ErrInvalidKeyKind
+		}
+		if keySpec.Role == spec.KeyRoleRoot {
+			return ErrRootKeyRotation
 		}
 		return nil
 	}

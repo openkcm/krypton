@@ -17,6 +17,7 @@ enum ActionType {
   DEACTIVATE_KEY = 4;
   MARK_COMPROMISED = 5;
   DESTROY_KEY = 6;
+  ROTATE_KEY = 7;
 }
 
 enum TargetType {

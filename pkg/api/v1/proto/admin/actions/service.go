@@ -30,6 +30,7 @@ var actionTypeByJobGroupType = map[string]ActionType{
 	orchestrator.DeactivateKey: ActionType_DEACTIVATE_KEY,
 	orchestrator.CompromiseKey: ActionType_MARK_COMPROMISED,
 	orchestrator.DestroyKey:    ActionType_DESTROY_KEY,
+	orchestrator.RotateKey:     ActionType_ROTATE_KEY,
 }
 
 // JobGroupStore retrieves orbital job groups backing actions.

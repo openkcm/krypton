@@ -8,6 +8,7 @@ option go_package = "github.com/openkcm/krypton/pkg/api/v1/proto/admin/keys";
 service KeyService {
   rpc AnnounceKey(AnnounceKeyRequest) returns (AnnounceKeyResponse);
   rpc ActivateKey(ActivateKeyRequest) returns (ActivateKeyResponse);
+  rpc RotateKey(RotateKeyRequest) returns (RotateKeyResponse);
   rpc DeactivateKey(DeactivateKeyRequest) returns (DeactivateKeyResponse);
   rpc SuspendKey(SuspendKeyRequest) returns (SuspendKeyResponse);
   rpc CompromiseKey(CompromiseKeyRequest) returns (CompromiseKeyResponse);
@@ -88,6 +89,16 @@ message DestroyKeyRequest {
 }
 
 message DestroyKeyResponse {
+  string job_group_id = 1;
+}
+
+message RotateKeyRequest {
+  string id = 1;
+  string tenant_id = 2;
+  bool cascading = 3;
+}
+
+message RotateKeyResponse {
   string job_group_id = 1;
 }
 

@@ -462,6 +462,71 @@ func TestValidator_ValidateKeyHierarchy(t *testing.T) {
 	}
 }
 
+func TestValidator_ValidateRotatableKey(t *testing.T) {
+	errBoom := errors.New("boom")
+
+	hierarchy := spec.KeyHierarchy{
+		Name: "test-hierarchy",
+		KeySpecs: []spec.KeySpec{
+			{Kind: "K0", Role: spec.KeyRoleRoot},
+			{Kind: "K1", Role: spec.KeyRoleKek},
+		},
+	}
+
+	tests := []struct {
+		name      string
+		key       *model.Key
+		getKeyErr error
+		wantNil   bool
+		wantErrIs []error
+	}{
+		{
+			name:      "key not found",
+			getKeyErr: store.ErrKeyNotFound,
+			wantErrIs: []error{store.ErrKeyNotFound},
+		},
+		{
+			name:      "generic store error",
+			getKeyErr: errBoom,
+			wantErrIs: []error{errBoom},
+		},
+		{
+			name:      "unknown key kind",
+			key:       &model.Key{Kind: "ZZ"},
+			wantErrIs: []error{validator.ErrInvalidKeyKind},
+		},
+		{
+			name:      "root key",
+			key:       &model.Key{Kind: "K0"},
+			wantErrIs: []error{validator.ErrRootKeyRotation},
+		},
+		{
+			name:    "non-root key",
+			key:     &model.Key{Kind: "K1"},
+			wantNil: true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			keys := keyStoreReturning(tc.key, tc.getKeyErr)
+			step := validator.ValidateRotatableKey(validUUID, validUUID, hierarchy)
+			err := step(t.Context(), store.Stores{Tenants: tenantFound(), Keys: keys})
+
+			if tc.wantNil {
+				assert.NoError(t, err)
+				return
+			}
+			if !assert.Error(t, err) {
+				return
+			}
+			for _, s := range tc.wantErrIs {
+				assert.ErrorIs(t, err, s)
+			}
+		})
+	}
+}
+
 func TestValidator_ValidateTenant(t *testing.T) {
 	errBoom := errors.New("boom")
 

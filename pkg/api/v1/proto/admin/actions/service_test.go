@@ -173,6 +173,11 @@ func TestGetAction_Success(t *testing.T) {
 			actionType:    orchestrator.DestroyKey,
 			expActionType: actions.ActionType_DESTROY_KEY,
 		},
+		{
+			name:          "rotate key",
+			actionType:    orchestrator.RotateKey,
+			expActionType: actions.ActionType_ROTATE_KEY,
+		},
 	}
 
 	for _, tt := range tests {
