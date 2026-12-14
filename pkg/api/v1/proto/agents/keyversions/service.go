@@ -94,6 +94,120 @@ func (m *Service) UpsertKeyVersion(ctx context.Context, req *UpsertKeyVersionReq
 	return &UpsertKeyVersionResponse{}, err
 }
 
+func (m *Service) ResealKeyVersion(ctx context.Context, req *ResealKeyVersionRequest) (*ResealKeyVersionResponse, error) {
+	err := validator.ValidateResealKeyVersionRequest(validator.ResealKeyVersionInput{
+		TenantID:         req.GetTenantId(),
+		KeyID:            req.GetKeyId(),
+		Version:          int(req.GetVersion()),
+		FromRevision:     int(req.GetFromRevision()),
+		ToRevision:       int(req.GetToRevision()),
+		ParentKeyID:      req.GetParentId(),
+		ParentKeyVersion: int(req.GetParentVersion()),
+		LifeCycleState:   req.GetLifecycleState(),
+	})
+	if err != nil {
+		return nil, proto.ErrDetailsWithCode(
+			status.New(codes.InvalidArgument, err.Error()),
+			proto.Code_ERROR_CODE_ABORT,
+		)
+	}
+
+	err = store.ChainTransaction(ctx, m.transactor,
+		validateTenant(req.GetTenantId()),
+		func(ctx context.Context, stores store.Stores) error {
+			kvs := stores.KeyVersions
+
+			k, err := fetchKey(ctx, stores.Keys, req.GetKeyId(), req.GetTenantId())
+			if err != nil {
+				return err
+			}
+			if err := ensureKeyState(k.LifeCycleState, model.KeyLifeCycleState(req.GetLifecycleState())); err != nil {
+				return err
+			}
+
+			old, err := fetchResealSource(ctx, kvs, req)
+			if err != nil {
+				return err
+			}
+
+			next := resealTarget(old, req)
+			existing, isExist, err := fetchKeyVersion(ctx, kvs, next)
+			if err != nil {
+				return err
+			}
+			if isExist {
+				return ensureResealed(existing)
+			}
+
+			if err := resealSecret(ctx, m.manager, old, next, k.Kind); err != nil {
+				return err
+			}
+			usable := next
+			usable.ProcessingState = model.KeyVersionUsable
+			return createKeyVersion(ctx, kvs, usable)
+		},
+	)
+	if err != nil {
+		return nil, err
+	}
+	return &ResealKeyVersionResponse{}, nil
+}
+
+func fetchResealSource(ctx context.Context, s store.KeyVersion, req *ResealKeyVersionRequest) (model.KeyVersion, error) {
+	old, isExist, err := fetchKeyVersion(ctx, s, model.KeyVersion{
+		TenantID: req.GetTenantId(),
+		KeyID:    req.GetKeyId(),
+		Version:  int(req.GetVersion()),
+		Revision: int(req.GetFromRevision()),
+	})
+	if err != nil {
+		return model.KeyVersion{}, err
+	}
+	if !isExist {
+		return model.KeyVersion{}, codeFailedWithAbort(fmt.Errorf(
+			"key version %d revision %d not found", req.GetVersion(), req.GetFromRevision()))
+	}
+	return old, nil
+}
+
+func resealTarget(old model.KeyVersion, req *ResealKeyVersionRequest) model.KeyVersion {
+	now := clock.Now()
+	next := old
+	next.Revision = int(req.GetToRevision())
+	next.ParentKeyID = new(req.GetParentId())
+	next.ParentKeyVersion = new(int(req.GetParentVersion()))
+	next.LifeCycleState = model.KeyLifeCycleState(req.GetLifecycleState())
+	next.ProcessingState = model.KeyVersionResealing
+	next.CreatedAt = now
+	next.UpdatedAt = now
+	return next
+}
+
+func ensureResealed(existing model.KeyVersion) error {
+	if existing.ProcessingState != model.KeyVersionUsable {
+		return codeFailedWithAbort(fmt.Errorf(
+			"key version %d revision %d has processing state %q",
+			existing.Version, existing.Revision, existing.ProcessingState))
+	}
+	return nil
+}
+
+func resealSecret(ctx context.Context, mgr *keyprocessor.Manager, old, next model.KeyVersion, kind model.KeyKind) error {
+	_, err := mgr.ResealSecret(ctx, keyprocessor.ResealSecretRequest{
+		OldKeyVersion: old,
+		NewKeyVersion: next,
+		NewAAD:        next.AAD(),
+		KeyKind:       kind,
+	})
+	if errors.Is(err, keyprocessor.ErrInvalidResealRequest) {
+		return codeFailedWithAbort(fmt.Errorf("failed to reseal secret: %w", err))
+	}
+	if err != nil {
+		return codeInternalWithRetry(fmt.Errorf("failed to reseal secret: %w", err))
+	}
+	return nil
+}
+
 // deleteVaultSecret removes the vault secret for a key version that is
 // transitioning to the destroyed lifecycle state. It is a no-op when the
 // new state is not destroyed or when the old version was already destroyed.

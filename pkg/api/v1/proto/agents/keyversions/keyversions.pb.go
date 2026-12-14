@@ -166,6 +166,142 @@ func (*UpsertKeyVersionResponse) Descriptor() ([]byte, []int) {
 	return file_keyversions_proto_rawDescGZIP(), []int{1}
 }
 
+type ResealKeyVersionRequest struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	TenantId       string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	KeyId          string                 `protobuf:"bytes,2,opt,name=key_id,json=keyId,proto3" json:"key_id,omitempty"`
+	Version        int32                  `protobuf:"varint,3,opt,name=version,proto3" json:"version,omitempty"`
+	FromRevision   int32                  `protobuf:"varint,4,opt,name=from_revision,json=fromRevision,proto3" json:"from_revision,omitempty"`
+	ToRevision     int32                  `protobuf:"varint,5,opt,name=to_revision,json=toRevision,proto3" json:"to_revision,omitempty"`
+	ParentId       string                 `protobuf:"bytes,6,opt,name=parent_id,json=parentId,proto3" json:"parent_id,omitempty"`
+	ParentVersion  int32                  `protobuf:"varint,7,opt,name=parent_version,json=parentVersion,proto3" json:"parent_version,omitempty"`
+	LifecycleState string                 `protobuf:"bytes,8,opt,name=lifecycle_state,json=lifecycleState,proto3" json:"lifecycle_state,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *ResealKeyVersionRequest) Reset() {
+	*x = ResealKeyVersionRequest{}
+	mi := &file_keyversions_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ResealKeyVersionRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ResealKeyVersionRequest) ProtoMessage() {}
+
+func (x *ResealKeyVersionRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_keyversions_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ResealKeyVersionRequest.ProtoReflect.Descriptor instead.
+func (*ResealKeyVersionRequest) Descriptor() ([]byte, []int) {
+	return file_keyversions_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *ResealKeyVersionRequest) GetTenantId() string {
+	if x != nil {
+		return x.TenantId
+	}
+	return ""
+}
+
+func (x *ResealKeyVersionRequest) GetKeyId() string {
+	if x != nil {
+		return x.KeyId
+	}
+	return ""
+}
+
+func (x *ResealKeyVersionRequest) GetVersion() int32 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *ResealKeyVersionRequest) GetFromRevision() int32 {
+	if x != nil {
+		return x.FromRevision
+	}
+	return 0
+}
+
+func (x *ResealKeyVersionRequest) GetToRevision() int32 {
+	if x != nil {
+		return x.ToRevision
+	}
+	return 0
+}
+
+func (x *ResealKeyVersionRequest) GetParentId() string {
+	if x != nil {
+		return x.ParentId
+	}
+	return ""
+}
+
+func (x *ResealKeyVersionRequest) GetParentVersion() int32 {
+	if x != nil {
+		return x.ParentVersion
+	}
+	return 0
+}
+
+func (x *ResealKeyVersionRequest) GetLifecycleState() string {
+	if x != nil {
+		return x.LifecycleState
+	}
+	return ""
+}
+
+type ResealKeyVersionResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ResealKeyVersionResponse) Reset() {
+	*x = ResealKeyVersionResponse{}
+	mi := &file_keyversions_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ResealKeyVersionResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ResealKeyVersionResponse) ProtoMessage() {}
+
+func (x *ResealKeyVersionResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_keyversions_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ResealKeyVersionResponse.ProtoReflect.Descriptor instead.
+func (*ResealKeyVersionResponse) Descriptor() ([]byte, []int) {
+	return file_keyversions_proto_rawDescGZIP(), []int{3}
+}
+
 var File_keyversions_proto protoreflect.FileDescriptor
 
 const file_keyversions_proto_rawDesc = "" +
@@ -184,9 +320,21 @@ const file_keyversions_proto_rawDesc = "" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x1a\n" +
-	"\x18UpsertKeyVersionResponse2\x9b\x01\n" +
+	"\x18UpsertKeyVersionResponse\"\x9a\x02\n" +
+	"\x17ResealKeyVersionRequest\x12\x1b\n" +
+	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x15\n" +
+	"\x06key_id\x18\x02 \x01(\tR\x05keyId\x12\x18\n" +
+	"\aversion\x18\x03 \x01(\x05R\aversion\x12#\n" +
+	"\rfrom_revision\x18\x04 \x01(\x05R\ffromRevision\x12\x1f\n" +
+	"\vto_revision\x18\x05 \x01(\x05R\n" +
+	"toRevision\x12\x1b\n" +
+	"\tparent_id\x18\x06 \x01(\tR\bparentId\x12%\n" +
+	"\x0eparent_version\x18\a \x01(\x05R\rparentVersion\x12'\n" +
+	"\x0flifecycle_state\x18\b \x01(\tR\x0elifecycleState\"\x1a\n" +
+	"\x18ResealKeyVersionResponse2\xa3\x02\n" +
 	"\x11KeyVersionService\x12\x85\x01\n" +
-	"\x10UpsertKeyVersion\x126.krypton.v1.agents.keyversions.UpsertKeyVersionRequest\x1a7.krypton.v1.agents.keyversions.UpsertKeyVersionResponse\"\x00B@Z>github.com/openkcm/krypton/pkg/api/v1/proto/agents/keyversionsb\x06proto3"
+	"\x10UpsertKeyVersion\x126.krypton.v1.agents.keyversions.UpsertKeyVersionRequest\x1a7.krypton.v1.agents.keyversions.UpsertKeyVersionResponse\"\x00\x12\x85\x01\n" +
+	"\x10ResealKeyVersion\x126.krypton.v1.agents.keyversions.ResealKeyVersionRequest\x1a7.krypton.v1.agents.keyversions.ResealKeyVersionResponse\"\x00B@Z>github.com/openkcm/krypton/pkg/api/v1/proto/agents/keyversionsb\x06proto3"
 
 var (
 	file_keyversions_proto_rawDescOnce sync.Once
@@ -200,18 +348,22 @@ func file_keyversions_proto_rawDescGZIP() []byte {
 	return file_keyversions_proto_rawDescData
 }
 
-var file_keyversions_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
+var file_keyversions_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
 var file_keyversions_proto_goTypes = []any{
 	(*UpsertKeyVersionRequest)(nil),  // 0: krypton.v1.agents.keyversions.UpsertKeyVersionRequest
 	(*UpsertKeyVersionResponse)(nil), // 1: krypton.v1.agents.keyversions.UpsertKeyVersionResponse
-	nil,                              // 2: krypton.v1.agents.keyversions.UpsertKeyVersionRequest.LabelsEntry
+	(*ResealKeyVersionRequest)(nil),  // 2: krypton.v1.agents.keyversions.ResealKeyVersionRequest
+	(*ResealKeyVersionResponse)(nil), // 3: krypton.v1.agents.keyversions.ResealKeyVersionResponse
+	nil,                              // 4: krypton.v1.agents.keyversions.UpsertKeyVersionRequest.LabelsEntry
 }
 var file_keyversions_proto_depIdxs = []int32{
-	2, // 0: krypton.v1.agents.keyversions.UpsertKeyVersionRequest.labels:type_name -> krypton.v1.agents.keyversions.UpsertKeyVersionRequest.LabelsEntry
+	4, // 0: krypton.v1.agents.keyversions.UpsertKeyVersionRequest.labels:type_name -> krypton.v1.agents.keyversions.UpsertKeyVersionRequest.LabelsEntry
 	0, // 1: krypton.v1.agents.keyversions.KeyVersionService.UpsertKeyVersion:input_type -> krypton.v1.agents.keyversions.UpsertKeyVersionRequest
-	1, // 2: krypton.v1.agents.keyversions.KeyVersionService.UpsertKeyVersion:output_type -> krypton.v1.agents.keyversions.UpsertKeyVersionResponse
-	2, // [2:3] is the sub-list for method output_type
-	1, // [1:2] is the sub-list for method input_type
+	2, // 2: krypton.v1.agents.keyversions.KeyVersionService.ResealKeyVersion:input_type -> krypton.v1.agents.keyversions.ResealKeyVersionRequest
+	1, // 3: krypton.v1.agents.keyversions.KeyVersionService.UpsertKeyVersion:output_type -> krypton.v1.agents.keyversions.UpsertKeyVersionResponse
+	3, // 4: krypton.v1.agents.keyversions.KeyVersionService.ResealKeyVersion:output_type -> krypton.v1.agents.keyversions.ResealKeyVersionResponse
+	3, // [3:5] is the sub-list for method output_type
+	1, // [1:3] is the sub-list for method input_type
 	1, // [1:1] is the sub-list for extension type_name
 	1, // [1:1] is the sub-list for extension extendee
 	0, // [0:1] is the sub-list for field type_name
@@ -228,7 +380,7 @@ func file_keyversions_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_keyversions_proto_rawDesc), len(file_keyversions_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   3,
+			NumMessages:   5,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
