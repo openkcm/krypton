@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/oauth2"
 )
 
 func TestTokenClient(t *testing.T) {
@@ -33,4 +34,12 @@ func TestTokenClient(t *testing.T) {
 	// then
 	require.NoError(t, err)
 	assert.Equal(t, "jwt", token)
+}
+
+func TestTokenErrorWithoutResponse(t *testing.T) {
+	// when
+	err := tokenError(&oauth2.RetrieveError{})
+
+	// then
+	assert.EqualError(t, err, "identity token request failed: invalid token response")
 }

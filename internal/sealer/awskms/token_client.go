@@ -67,7 +67,7 @@ func tokenError(err error) error {
 	switch {
 	case errors.As(err, &retrieveErr) && slices.Contains(oauthErrorCodes, retrieveErr.ErrorCode):
 		return fmt.Errorf("%w: %s", ErrTokenRequest, retrieveErr.ErrorCode)
-	case errors.As(err, &retrieveErr):
+	case errors.As(err, &retrieveErr) && retrieveErr.Response != nil:
 		return fmt.Errorf("%w: status %d", ErrTokenRequest, retrieveErr.Response.StatusCode)
 	case errors.As(err, &urlErr) && urlErr.Timeout():
 		return fmt.Errorf("%w: timed out", ErrTokenRequest)
