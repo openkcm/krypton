@@ -1,8 +1,33 @@
 package awskms
 
-import "github.com/aws/aws-sdk-go-v2/aws"
+import (
+	"errors"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+
+	"github.com/openkcm/krypton/internal/sealer"
+)
 
 const roleSessionName = "krypton"
+
+var (
+	ErrRoleARNMissing      = errors.New("role ARN is missing")
+	ErrNoAuthMethod        = errors.New("no authentication method is set")
+	ErrMultipleAuthMethods = errors.New("only one authentication method may be set")
+)
+
+type Auth struct {
+	RoleARN     string                  `yaml:"role_arn"`
+	Static      *StaticCredentials      `yaml:"static"`
+	WebIdentity *WebIdentityCredentials `yaml:"web_identity"`
+}
+
+var _ sealer.SealerAuth = (*Auth)(nil)
+
+func (m *Auth) ValidateSealerAuth() error {
+	_, err := m.method()
+	return err
+}
 
 type awsAuth interface {
 	validate() error

@@ -2,6 +2,7 @@ package awskms
 
 import (
 	"errors"
+	"regexp"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/credentials"
@@ -9,9 +10,18 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/sts"
 )
 
+// AWS STS limits for the ExternalId of AssumeRole.
+const (
+	externalIDMinLength = 2
+	externalIDMaxLength = 1224
+)
+
+var externalIDPattern = regexp.MustCompile(`^[\w+=,.@:/-]+$`)
+
 var (
 	ErrAccessKeyIDMissing     = errors.New("access key ID is missing")
 	ErrSecretAccessKeyMissing = errors.New("secret access key is missing")
+	ErrExternalIDInvalid      = errors.New("external ID must be 2-1224 characters of letters, digits and _+=,.@:/-")
 )
 
 type StaticCredentials struct {
@@ -31,6 +41,10 @@ func (m *StaticCredentials) Validate() error {
 		return ErrExternalIDInvalid
 	}
 	return nil
+}
+
+func validExternalID(id string) bool {
+	return len(id) >= externalIDMinLength && len(id) <= externalIDMaxLength && externalIDPattern.MatchString(id)
 }
 
 type staticAuth struct {
