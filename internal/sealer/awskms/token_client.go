@@ -21,19 +21,14 @@ var (
 	ErrTokenEmpty   = errors.New("identity provider returned an empty token")
 )
 
-var (
-	tokenHTTPClient = &http.Client{
-		Timeout:       tokenRequestTimeout,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
-	oauthErrorCodes = []string{
-		"invalid_request", "invalid_client", "invalid_grant",
-		"unauthorized_client", "unsupported_grant_type", "invalid_scope",
-	}
-)
+var oauthErrorCodes = []string{
+	"invalid_request", "invalid_client", "invalid_grant",
+	"unauthorized_client", "unsupported_grant_type", "invalid_scope",
+}
 
 type tokenClient struct {
-	config *clientcredentials.Config
+	config     *clientcredentials.Config
+	httpClient *http.Client
 }
 
 func newTokenClient(c WebIdentityCredentials) *tokenClient {
@@ -46,11 +41,17 @@ func newTokenClient(c WebIdentityCredentials) *tokenClient {
 	if audience := strings.TrimSpace(c.Audience); audience != "" {
 		config.EndpointParams = url.Values{"audience": {audience}}
 	}
-	return &tokenClient{config: config}
+	return &tokenClient{
+		config: config,
+		httpClient: &http.Client{
+			Timeout:       tokenRequestTimeout,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
+	}
 }
 
 func (m *tokenClient) Token(ctx context.Context) (string, error) {
-	token, err := m.config.Token(context.WithValue(ctx, oauth2.HTTPClient, tokenHTTPClient))
+	token, err := m.config.Token(context.WithValue(ctx, oauth2.HTTPClient, m.httpClient))
 	if err != nil {
 		return "", tokenError(err)
 	}
