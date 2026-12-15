@@ -42,11 +42,17 @@ func mapToProtoErr(err error) error {
 			status.New(codes.FailedPrecondition, validator.ErrParentKeyTransientState.Error()),
 			proto.Code_ERROR_CODE_ABORT,
 		)
+	case errors.Is(err, validator.ErrNoKeyMaterial):
+		return proto.ErrDetailsWithCode(
+			status.New(codes.FailedPrecondition, validator.ErrNoKeyMaterial.Error()),
+			proto.Code_ERROR_CODE_ABORT,
+		)
 	case errorIsOneOf(err,
 		validator.ErrInvalidKeyKind,
 		validator.ErrNonRootKey,
 		validator.ErrRootKeyParent,
-		validator.ErrParentKeyAdjacency):
+		validator.ErrParentKeyAdjacency,
+		validator.ErrRootKeyRotation):
 		return proto.ErrDetailsWithCode(
 			status.New(codes.InvalidArgument, err.Error()),
 			proto.Code_ERROR_CODE_ABORT,

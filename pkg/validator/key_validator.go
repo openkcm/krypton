@@ -25,6 +25,8 @@ var (
 	ErrRootKeyParent              = errors.New("root key cannot have a parent")
 	ErrParentInvalidState         = errors.New("parent key is not in a valid state")
 	ErrParentKeyAdjacency         = errors.New("key is not adjacent to parent key")
+	ErrRootKeyRotation            = errors.New("root key material must be rotated through its provider")
+	ErrNoKeyMaterial              = errors.New("key has no material to rotate, activate it first")
 
 	ErrFailedToGetTenant       = errors.New("failed to get tenant")
 	ErrFailedToGetParentKeys   = errors.New("failed to get parent keys")
@@ -192,6 +194,45 @@ func ValidateKeyParents(tenantID, keyID string) store.TransactionFunc {
 				parent.KeyProcessingState.Status != model.KeyProcessingCompleted {
 				return ErrParentKeyTransientState
 			}
+		}
+		return nil
+	}
+}
+
+// ValidateKeyRotatable returns a transaction step that rejects keys whose
+// material cannot be rotated by krypton, such as root keys.
+func ValidateKeyRotatable(tenantID, keyID string, h spec.KeyHierarchy) store.TransactionFunc {
+	return func(ctx context.Context, stores store.Stores) error {
+		key, err := stores.Keys.GetKeyByID(ctx, keyID, tenantID)
+		if err != nil {
+			return err
+		}
+		keySpec, ok := h.FindKeySpec(key.Kind)
+		if !ok {
+			return ErrInvalidKeyKind
+		}
+		if keySpec.Role == spec.KeyRoleRoot {
+			return ErrRootKeyRotation
+		}
+		return nil
+	}
+}
+
+// ValidateKeyHasMaterial returns a transaction step that verifies the key has
+// at least one usable key version, so that rotation replaces existing material.
+func ValidateKeyHasMaterial(tenantID, keyID string) store.TransactionFunc {
+	return func(ctx context.Context, stores store.Stores) error {
+		result, err := stores.KeyVersions.ListKeyVersions(ctx, store.ListKeyVersionsQuery{
+			TenantID:        tenantID,
+			KeyID:           keyID,
+			ProcessingState: model.KeyVersionUsable,
+			Limit:           1,
+		})
+		if err != nil {
+			return err
+		}
+		if len(result.KeyVersions) == 0 {
+			return ErrNoKeyMaterial
 		}
 		return nil
 	}

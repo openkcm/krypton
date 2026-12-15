@@ -462,6 +462,137 @@ func TestValidator_ValidateKeyHierarchy(t *testing.T) {
 	}
 }
 
+func TestValidator_ValidatKeyRotatable(t *testing.T) {
+	errBoom := errors.New("boom")
+
+	hierarchy := spec.KeyHierarchy{
+		Name: "test-hierarchy",
+		KeySpecs: []spec.KeySpec{
+			{Kind: "K0", Role: spec.KeyRoleRoot},
+			{Kind: "K1", Role: spec.KeyRoleKek},
+		},
+	}
+
+	tests := []struct {
+		name      string
+		key       *model.Key
+		getKeyErr error
+		wantNil   bool
+		wantErrIs []error
+	}{
+		{
+			name:      "key not found",
+			getKeyErr: store.ErrKeyNotFound,
+			wantErrIs: []error{store.ErrKeyNotFound},
+		},
+		{
+			name:      "generic store error",
+			getKeyErr: errBoom,
+			wantErrIs: []error{errBoom},
+		},
+		{
+			name:      "unknown key kind",
+			key:       &model.Key{Kind: "ZZ"},
+			wantErrIs: []error{validator.ErrInvalidKeyKind},
+		},
+		{
+			name:      "root key",
+			key:       &model.Key{Kind: "K0"},
+			wantErrIs: []error{validator.ErrRootKeyRotation},
+		},
+		{
+			name:    "non-root key",
+			key:     &model.Key{Kind: "K1"},
+			wantNil: true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			keys := keyStoreReturning(tc.key, tc.getKeyErr)
+			step := validator.ValidateKeyRotatable(validUUID, validUUID, hierarchy)
+			err := step(t.Context(), store.Stores{Tenants: tenantFound(), Keys: keys})
+
+			if tc.wantNil {
+				assert.NoError(t, err)
+				return
+			}
+			if !assert.Error(t, err) {
+				return
+			}
+			for _, s := range tc.wantErrIs {
+				assert.ErrorIs(t, err, s)
+			}
+		})
+	}
+}
+
+// stubKeyVersionStore implements only ListKeyVersions; other methods panic.
+type stubKeyVersionStore struct {
+	store.KeyVersion
+
+	listKeyVersions func(ctx context.Context, q store.ListKeyVersionsQuery) (store.ListKeyVersionsResult, error)
+}
+
+func (s *stubKeyVersionStore) ListKeyVersions(ctx context.Context, q store.ListKeyVersionsQuery) (store.ListKeyVersionsResult, error) {
+	return s.listKeyVersions(ctx, q)
+}
+
+func TestValidator_ValidateKeyHasMaterial(t *testing.T) {
+	errBoom := errors.New("boom")
+
+	tests := []struct {
+		name      string
+		versions  []model.KeyVersion
+		listErr   error
+		wantNil   bool
+		wantErrIs []error
+	}{
+		{
+			name:      "generic store error",
+			listErr:   errBoom,
+			wantErrIs: []error{errBoom},
+		},
+		{
+			name:      "no usable version",
+			wantErrIs: []error{validator.ErrNoKeyMaterial},
+		},
+		{
+			name:     "usable version",
+			versions: []model.KeyVersion{{Version: 1, ProcessingState: model.KeyVersionUsable}},
+			wantNil:  true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var got store.ListKeyVersionsQuery
+			versions := &stubKeyVersionStore{
+				listKeyVersions: func(_ context.Context, q store.ListKeyVersionsQuery) (store.ListKeyVersionsResult, error) {
+					got = q
+					return store.ListKeyVersionsResult{KeyVersions: tc.versions}, tc.listErr
+				},
+			}
+			step := validator.ValidateKeyHasMaterial(validUUID, "key-id")
+			err := step(t.Context(), store.Stores{Tenants: tenantFound(), KeyVersions: versions})
+
+			assert.Equal(t, store.ListKeyVersionsQuery{
+				TenantID: validUUID, KeyID: "key-id", ProcessingState: model.KeyVersionUsable, Limit: 1,
+			}, got)
+			if tc.wantNil {
+				assert.NoError(t, err)
+				return
+			}
+			if !assert.Error(t, err) {
+				return
+			}
+			for _, s := range tc.wantErrIs {
+				assert.ErrorIs(t, err, s)
+			}
+		})
+	}
+}
+
 func TestValidator_ValidateTenant(t *testing.T) {
 	errBoom := errors.New("boom")
 

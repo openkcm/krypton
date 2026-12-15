@@ -378,6 +378,55 @@ func (s *KeyService) DestroyKey(ctx context.Context, req *DestroyKeyRequest) (*D
 	return &DestroyKeyResponse{JobGroupId: group.ID.String()}, nil
 }
 
+func (s *KeyService) RotateKey(ctx context.Context, req *RotateKeyRequest) (*RotateKeyResponse, error) {
+	tenantID := req.GetTenantId()
+	keyID := req.GetId()
+
+	if err := validator.ValidateKeyRequest(validator.KeyIdentifierInput{
+		TenantID: tenantID, KeyID: keyID,
+	}); err != nil {
+		return nil, proto.ErrDetailsWithCode(
+			status.New(codes.InvalidArgument, err.Error()),
+			proto.Code_ERROR_CODE_ABORT,
+		)
+	}
+
+	var group orbital.JobGroup
+	err := store.ChainTransaction(ctx, s.transactor,
+		validator.ValidateTenant(tenantID),
+		validator.ValidateKeyParents(tenantID, keyID),
+		validator.ValidateKeyRotatable(tenantID, keyID, s.config.Hierarchy),
+		validator.ValidateKeyHasMaterial(tenantID, keyID),
+		func(ctx context.Context, stores store.Stores) error {
+			grp, err := orchestrator.ApplyKeyAction(ctx, stores, s.preparer, orchestrator.ApplyKeyActionRequest{
+				TenantID:      tenantID,
+				KeyID:         keyID,
+				HandlerConfig: orchestrator.RotateHandlerConfig(),
+				KeyFilters: []orchestrator.KeyFilter{
+					{
+						LifeCycleState: model.KeyLifeCycleActive,
+						Status: []model.KeyProcessingStatus{
+							model.KeyProcessingCompleted,
+							model.KeyProcessingFailed,
+						},
+					},
+				},
+				Cascading:      req.GetCascading(),
+				JobGroupLabels: jobGroupLabels(tenantID, keyID, req.GetCascading()),
+			})
+			if err != nil {
+				return err
+			}
+			group = grp
+			return nil
+		},
+	)
+	if err != nil {
+		return nil, mappedOrInternal(err)
+	}
+	return &RotateKeyResponse{JobGroupId: group.ID.String()}, nil
+}
+
 func (s *KeyService) GetKey(ctx context.Context, req *GetKeyRequest) (*GetKeyResponse, error) {
 	key, err := s.keyStore.GetKeyByID(ctx, req.GetId(), req.GetTenantId())
 	if err != nil {

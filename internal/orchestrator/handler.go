@@ -154,7 +154,7 @@ func SuspendHandlerConfig() HandlerConfig {
 	}
 }
 
-// TODO: Wire rotation/resume into root registration, API routing, and action reporting.
+// TODO: Wire resume into root registration, API routing, and action reporting.
 func ResumeHandlerConfig() HandlerConfig {
 	return HandlerConfig{
 		handlerType:     ResumeKey,

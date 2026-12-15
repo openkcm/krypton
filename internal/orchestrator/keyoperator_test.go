@@ -397,21 +397,26 @@ func TestCreateVersion(t *testing.T) {
 func TestBumpVersion(t *testing.T) {
 	for _, tt := range []struct {
 		name        string
-		existing    model.KeyVersionProcessingState
+		existing    []model.KeyVersionProcessingState
 		wantVersion int
 		wantCount   int
 	}{
-		{name: "should create version one when none exists", wantVersion: 1, wantCount: 1},
-		{name: "should create the next material version", existing: model.KeyVersionUsable, wantVersion: 2, wantCount: 2},
-		{name: "should reuse an activating version", existing: model.KeyVersionActivating, wantVersion: 1, wantCount: 1},
+		{
+			name:     "should create the next material version",
+			existing: []model.KeyVersionProcessingState{model.KeyVersionUsable}, wantVersion: 2, wantCount: 2,
+		},
+		{
+			name:     "should reuse the activating version of an unfinished rotation",
+			existing: []model.KeyVersionProcessingState{model.KeyVersionUsable, model.KeyVersionActivating}, wantVersion: 2, wantCount: 2,
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			// given
 			env, pc := newPublicationEnv(t)
 			key := createKeyWithState(t, env.rootKs, env.tenant.ID, pc.key1.ID, rootName, model.KeyLifeCycleActive)
-			if tt.existing != "" {
-				createKeyVersion(t, env.rootKvs, key.TenantID, key.ID, 1, &pc.key1.ID, &pc.kv1.Version, func(kv *model.KeyVersion) {
-					kv.ProcessingState = tt.existing
+			for i, state := range tt.existing {
+				createKeyVersion(t, env.rootKvs, key.TenantID, key.ID, i+1, &pc.key1.ID, &pc.kv1.Version, func(kv *model.KeyVersion) {
+					kv.ProcessingState = state
 				})
 			}
 			p := newTestKeyOperator(env, key)
@@ -426,6 +431,39 @@ func TestBumpVersion(t *testing.T) {
 			assert.Equal(t, &pc.kv1.Version, kv.ParentKeyVersion)
 			assertTargetVersion(t, p, kv)
 			assertVersionCount(t, env.rootKvs, key, tt.wantCount)
+		})
+	}
+
+	for _, tt := range []struct {
+		name     string
+		existing []model.KeyVersionProcessingState
+	}{
+		{name: "should fail without side effects when no version exists"},
+		{name: "should fail without touching an unfinished activation", existing: []model.KeyVersionProcessingState{model.KeyVersionActivating}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			// given
+			env, pc := newPublicationEnv(t)
+			key := createKeyWithState(t, env.rootKs, env.tenant.ID, pc.key1.ID, rootName, model.KeyLifeCycleActive)
+			for i, state := range tt.existing {
+				createKeyVersion(t, env.rootKvs, key.TenantID, key.ID, i+1, &pc.key1.ID, &pc.kv1.Version, func(kv *model.KeyVersion) {
+					kv.ProcessingState = state
+				})
+			}
+			p := newTestKeyOperator(env, key)
+
+			// when
+			or := p.BumpVersion(t.Context())
+
+			// then
+			require.NotNil(t, or)
+			assertTaskFailed(t, applyResponse(t, or))
+			assertKeyState(t, env.rootKs, key, model.KeyProcessingFailed, model.KeyLifeCycleActive)
+			assertVersionCount(t, env.rootKvs, key, len(tt.existing))
+			for i, state := range tt.existing {
+				assert.Equal(t, state, getKeyVersion(t, env.rootKvs, key, i+1, 1).ProcessingState)
+			}
+			assert.Nil(t, p.KeyVersion)
 		})
 	}
 
@@ -1717,7 +1755,7 @@ func TestReconcileKeySealing(t *testing.T) {
 
 		// then
 		require.NotNil(t, or)
-		assertTaskRetry(t, applyResponse(t, or))
+		assertCommitAndRetryStage(t, applyResponse(t, or))
 		require.NoError(t, or.CheckRollback()) // Persist the plan before materializing it.
 		planned := getKeyVersion(t, env.rootKvs, key, 1, 2)
 		assert.Equal(t, model.KeyVersionResealing, planned.ProcessingState)
@@ -1745,7 +1783,7 @@ func TestReconcileKeySealing(t *testing.T) {
 
 		// then
 		require.NotNil(t, or)
-		assertTaskRetry(t, applyResponse(t, or))
+		assertCommitAndRetryStage(t, applyResponse(t, or))
 		require.NoError(t, or.CheckRollback())
 		assert.Equal(t, model.KeyVersionUsable, getKeyVersion(t, env.rootKvs, key, 1, 2).ProcessingState)
 		assert.Equal(t, want, material(t, env.mgr, key, 1))
@@ -1836,7 +1874,7 @@ func TestReconcileChildSealing(t *testing.T) {
 
 		// then
 		require.NotNil(t, or)
-		assertTaskRetry(t, applyResponse(t, or))
+		assertCommitAndRetryStage(t, applyResponse(t, or))
 		require.NoError(t, or.CheckRollback())
 		for _, version := range []int{1, 2} {
 			kv := getKeyVersion(t, env.rootKvs, child, version, 2)
@@ -1863,7 +1901,7 @@ func TestReconcileChildSealing(t *testing.T) {
 
 		require.NotNil(t, or)
 		require.NoError(t, or.CheckRollback())
-		assertTaskRetry(t, applyResponse(t, or))
+		assertCommitAndRetryStage(t, applyResponse(t, or))
 		assert.Equal(t, model.KeyVersionUsable, getKeyVersion(t, env.rootKvs, child, 1, 2).ProcessingState)
 		assert.Equal(t, want, material(t, env.mgr, child, 1))
 	})

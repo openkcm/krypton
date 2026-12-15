@@ -41,6 +41,7 @@ type (
 
 var (
 	ErrNoParentKeyVersionFound = errors.New("no parent key version found")
+	ErrNoKeyMaterial           = errors.New("key has no material to rotate")
 	ErrInternal                = errors.New("internal error")
 )
 
@@ -117,7 +118,7 @@ func (m *KeyOperator) CreateVersion(ctx context.Context) *OrbitalOperatorError {
 	return m.MarkKeyFailed(ctx, fmt.Errorf("%w: cannot activate key in processing state %q", ErrInternal, latest.ProcessingState))
 }
 
-// BumpVersion selects the next material version, reusing unfinished activation.
+// BumpVersion selects the next material version, reusing unfinished rotation.
 func (m *KeyOperator) BumpVersion(ctx context.Context) *OrbitalOperatorError {
 	root, or := m.isRootKey(ctx)
 	if or != nil {
@@ -125,6 +126,13 @@ func (m *KeyOperator) BumpVersion(ctx context.Context) *OrbitalOperatorError {
 	}
 	if root {
 		return m.MarkKeyFailed(ctx, errors.New("root material must be rotated through its provider"))
+	}
+	_, err := currentKeyVersion(ctx, m.cfg.Stores.KeyVersions, m.Key.TenantID, m.Key.ID)
+	if errors.Is(err, keyprocessor.ErrNoUsableKeyVersion) {
+		return m.MarkKeyFailed(ctx, ErrNoKeyMaterial)
+	}
+	if err != nil {
+		return OrbitalContinue(err)
 	}
 	activating, or := m.latestKeyVersionInProcState(ctx, model.KeyVersionActivating)
 	if or != nil {
@@ -424,7 +432,7 @@ func (m *KeyOperator) reconcileSealing(ctx context.Context, query store.ListStal
 		return OrbitalContinue(err)
 	}
 	if needsRecheck {
-		return OrbitalContinue(nil) // Commit this pass, then rediscover stale versions.
+		return OrbitalCommitAndRetryStage() // commit this pass, then rediscover stale versions.
 	}
 	return nil
 }
