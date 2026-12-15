@@ -35,6 +35,7 @@ import (
 	"github.com/openkcm/krypton/pkg/api/v1/proto/admin"
 	"github.com/openkcm/krypton/pkg/api/v1/proto/admin/actions"
 	keypb "github.com/openkcm/krypton/pkg/api/v1/proto/admin/keys"
+	keyversionpb "github.com/openkcm/krypton/pkg/api/v1/proto/admin/keyversions"
 	"github.com/openkcm/krypton/pkg/api/v1/proto/admin/rootkey"
 	"github.com/openkcm/krypton/pkg/api/v1/proto/agents"
 	"github.com/openkcm/krypton/pkg/api/v1/proto/sealer"
@@ -173,6 +174,9 @@ func main() {
 
 	// gRPC server setup for keys API
 	keypb.RegisterKeyServiceServer(grpcServer, keypb.NewKeyService(*cfg, transactor, keyStore, orch, kpMgr))
+
+	// gRPC server setup for key versions API
+	keyversionpb.RegisterKeyVersionServiceServer(grpcServer, keyversionpb.NewService(keyStore, keyVersionStore))
 
 	// gRPC server setup for root key provider API
 	rootkey.RegisterServiceServer(grpcServer, rootkey.NewService(rootMgr))

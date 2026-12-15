@@ -16,6 +16,7 @@ func getCmd() *cobra.Command {
 	cmd.AddCommand(getKeyParentsCmd())
 	cmd.AddCommand(getKeyDescendantsCmd())
 	cmd.AddCommand(getKeysCmd())
+	cmd.AddCommand(getKeyVersionsCmd())
 
 	return cmd
 }
