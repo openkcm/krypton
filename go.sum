@@ -8,8 +8,8 @@ github.com/Microsoft/go-winio v0.6.2 h1:F2VQgta7ecxGYO8k3ZZz3RS8fVIXVxONVUPlNERo
 github.com/Microsoft/go-winio v0.6.2/go.mod h1:yd8OoFMLzJbo9gZq8j5qaps8bJ9aShtEA8Ipt1oGCvU=
 github.com/aws/aws-sdk-go-v2 v1.49.1 h1:JzGbKNAFBhJKsO0zT6XjHwOGtKpWU2WoQBA9frs/8Qg=
 github.com/aws/aws-sdk-go-v2 v1.49.1/go.mod h1:Lv3znSd2Ifs7tuw9jT40tYvtFTH72fG6nnxdDzf+RZQ=
-github.com/aws/aws-sdk-go-v2/credentials v1.21.4 h1:FWXJfHDIHV4r5GfgOqvkr+4EddYMT9ZRzIemxwoiPzg=
-github.com/aws/aws-sdk-go-v2/credentials v1.21.4/go.mod h1:1+m37dCFDT1N/gqK2/qJcRfDF7j7/MEDZqf2fzr40XU=
+github.com/aws/aws-sdk-go-v2/credentials v1.21.11 h1:6PVxEESxe+tiu7WKPApZsdzAN0L4zxI3ik5ov3hLioU=
+github.com/aws/aws-sdk-go-v2/credentials v1.21.11/go.mod h1:y96XK/rfcswpjY+HLr8WEjZWdd+fc4AKGF3mgDwlTP8=
 github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.16 h1:PotmxOWqi57VcxKXe/+zHcoZWwswCp4ejDmcmWJouMs=
 github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.16/go.mod h1:JccY1f0MiUR87igDSGP9nDalbCq57Zhis+Y4uE6tvq8=
 github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.16 h1:bWoYJYpid0zXdCRtVtw9l5x7OVJQltiSl8GmNNWneWA=
