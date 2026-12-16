@@ -19,7 +19,7 @@ func suspendCmd() *cobra.Command {
 }
 
 func suspendKeyCmd() *cobra.Command {
-	var tenantID, keyID string
+	var tenantID, keyID, keyName string
 	var asJSON, isCascading bool
 
 	cmd := &cobra.Command{
@@ -43,11 +43,16 @@ func suspendKeyCmd() *cobra.Command {
 
 			client := keys.NewKeyServiceClient(conn)
 
-			resp, err := client.SuspendKey(cmd.Context(), &keys.SuspendKeyRequest{
+			req := &keys.SuspendKeyRequest{
 				TenantId:  tenantID,
-				Id:        keyID,
 				Cascading: isCascading,
-			})
+			}
+			if keyID != "" {
+				req.Key = &keys.SuspendKeyRequest_Id{Id: keyID}
+			} else {
+				req.Key = &keys.SuspendKeyRequest_Name{Name: keyName}
+			}
+			resp, err := client.SuspendKey(cmd.Context(), req)
 			if err != nil {
 				return fmt.Errorf("failed to suspend key: %w", err)
 			}
@@ -62,10 +67,12 @@ func suspendKeyCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&keyID, "key-id", "", "id of the key")
+	cmd.Flags().StringVar(&keyName, "name", "", "name of the key")
 	cmd.Flags().StringVar(&tenantID, "tenant-id", "", "id of the tenant")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "output in JSON format")
 	cmd.Flags().BoolVar(&isCascading, "cascading", false, "cascade suspension to all child keys (default: false)")
-	_ = cmd.MarkFlagRequired("key-id")
+	cmd.MarkFlagsMutuallyExclusive("key-id", "name")
+	cmd.MarkFlagsOneRequired("key-id", "name")
 
 	return cmd
 }

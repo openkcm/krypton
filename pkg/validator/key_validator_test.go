@@ -169,27 +169,37 @@ func TestValidator_ValidateKeyRequest(t *testing.T) {
 	}{
 		{
 			name:    "invalid tenantID",
-			input:   validator.KeyIdentifierInput{TenantID: invalidUUID, KeyID: validUUID},
+			input:   validator.KeyIdentifierInput{TenantID: invalidUUID, ID: validUUID},
 			wantErr: validator.ErrInvalidTenantID,
 		},
 		{
 			name:    "empty tenantID",
-			input:   validator.KeyIdentifierInput{TenantID: "", KeyID: validUUID},
+			input:   validator.KeyIdentifierInput{TenantID: "", ID: validUUID},
 			wantErr: validator.ErrInvalidTenantID,
 		},
 		{
 			name:    "invalid keyID",
-			input:   validator.KeyIdentifierInput{TenantID: validUUID, KeyID: invalidUUID},
+			input:   validator.KeyIdentifierInput{TenantID: validUUID, ID: invalidUUID},
 			wantErr: validator.ErrInvalidKeyID,
 		},
 		{
-			name:    "empty keyID",
-			input:   validator.KeyIdentifierInput{TenantID: validUUID, KeyID: ""},
+			name:    "empty keyID and empty name",
+			input:   validator.KeyIdentifierInput{TenantID: validUUID, ID: "", Name: ""},
 			wantErr: validator.ErrInvalidKeyID,
 		},
 		{
-			name:    "both valid",
-			input:   validator.KeyIdentifierInput{TenantID: validUUID, KeyID: validUUID},
+			name:    "valid keyID",
+			input:   validator.KeyIdentifierInput{TenantID: validUUID, ID: validUUID},
+			wantErr: nil,
+		},
+		{
+			name:    "name only",
+			input:   validator.KeyIdentifierInput{TenantID: validUUID, Name: "my-key"},
+			wantErr: nil,
+		},
+		{
+			name:    "both keyID and name valid",
+			input:   validator.KeyIdentifierInput{TenantID: validUUID, ID: validUUID, Name: "my-key"},
 			wantErr: nil,
 		},
 	}

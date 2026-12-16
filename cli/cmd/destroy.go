@@ -19,7 +19,7 @@ func destroyCmd() *cobra.Command {
 }
 
 func destroyKeyCmd() *cobra.Command {
-	var tenantID, keyID string
+	var tenantID, keyID, keyName string
 	var asJSON, isCascading bool
 
 	cmd := &cobra.Command{
@@ -43,11 +43,17 @@ func destroyKeyCmd() *cobra.Command {
 
 			client := keys.NewKeyServiceClient(conn)
 
-			resp, err := client.DestroyKey(cmd.Context(), &keys.DestroyKeyRequest{
+			req := &keys.DestroyKeyRequest{
 				TenantId:  tenantID,
-				Id:        keyID,
 				Cascading: isCascading,
-			})
+			}
+			if keyID != "" {
+				req.Key = &keys.DestroyKeyRequest_Id{Id: keyID}
+			} else {
+				req.Key = &keys.DestroyKeyRequest_Name{Name: keyName}
+			}
+
+			resp, err := client.DestroyKey(cmd.Context(), req)
 			if err != nil {
 				return fmt.Errorf("failed to destroy key: %w", err)
 			}
@@ -62,10 +68,12 @@ func destroyKeyCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&keyID, "key-id", "", "id of the key")
+	cmd.Flags().StringVar(&keyName, "name", "", "name of the key")
 	cmd.Flags().StringVar(&tenantID, "tenant-id", "", "id of the tenant")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "output in JSON format")
 	cmd.Flags().BoolVar(&isCascading, "cascading", false, "cascade destroy to all child keys (default: false)")
-	_ = cmd.MarkFlagRequired("key-id")
+	cmd.MarkFlagsMutuallyExclusive("key-id", "name")
+	cmd.MarkFlagsOneRequired("key-id", "name")
 
 	return cmd
 }

@@ -126,10 +126,13 @@ func ValidateKeyAnnounceRequest(input AnnounceInput, cfg config.RootConfig) erro
 // ValidateKeyRequest verifies that the tenant and key IDs of a
 // request are valid UUIDs.
 func ValidateKeyRequest(input KeyIdentifierInput) error {
-	switch {
-	case !isValidUUID(input.TenantID):
+	if !isValidUUID(input.TenantID) {
 		return ErrInvalidTenantID
-	case !isValidUUID(input.KeyID):
+	}
+	if input.Name == "" && input.ID == "" {
+		return errors.Join(ErrInvalidKeyID, ErrEmptyName)
+	}
+	if input.ID != "" && !isValidUUID(input.ID) {
 		return ErrInvalidKeyID
 	}
 	return nil

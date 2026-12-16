@@ -43,10 +43,10 @@ func alloc(size int) ([]byte, error) {
 	// VirtualAlloc allocates memory with MEM_COMMIT | MEM_RESERVE flags and PAGE_READWRITE protection.
 	// This is the Windows equivalent of mmap with MAP_ANON | MAP_PRIVATE and PROT_READ | PROT_WRITE.
 	addr, err := windows.VirtualAlloc(
-		0,                                 // lpAddress (let system choose address)
-		uintptr(size),                     // dwSize
+		0,                                      // lpAddress (let system choose address)
+		uintptr(size),                          // dwSize
 		windows.MEM_COMMIT|windows.MEM_RESERVE, // flAllocationType
-		windows.PAGE_READWRITE,            // flProtect
+		windows.PAGE_READWRITE,                 // flProtect
 	)
 	if err != nil {
 		return nil, fmt.Errorf("VirtualAlloc failed: %w", err)

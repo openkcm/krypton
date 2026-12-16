@@ -32,6 +32,8 @@ type KeyService struct {
 	config     config.RootConfig
 }
 
+var ErrKeyNotResolved = errors.New("key not resolved")
+
 func NewKeyService(cfg config.RootConfig, transactor store.Transactor, keyStore store.Key, preparer keyoperator.JobGroupPreparer, manager *keyprocessor.Manager) *KeyService {
 	return &KeyService{
 		transactor: transactor,
@@ -75,9 +77,10 @@ func (s *KeyService) AnnounceKey(ctx context.Context, req *AnnounceKeyRequest) (
 func (s *KeyService) ActivateKey(ctx context.Context, req *ActivateKeyRequest) (*ActivateKeyResponse, error) {
 	tenantID := req.GetTenantId()
 	keyID := req.GetId()
+	keyName := req.GetName()
 
 	if err := validator.ValidateKeyRequest(validator.KeyIdentifierInput{
-		TenantID: tenantID, KeyID: keyID,
+		TenantID: tenantID, ID: keyID, Name: keyName,
 	}); err != nil {
 		return nil, proto.ErrDetailsWithCode(
 			status.New(codes.InvalidArgument, err.Error()),
@@ -85,8 +88,13 @@ func (s *KeyService) ActivateKey(ctx context.Context, req *ActivateKeyRequest) (
 		)
 	}
 
+	keyID, err := s.resolveKeyID(ctx, tenantID, keyID, keyName)
+	if err != nil {
+		return nil, err
+	}
+
 	var group orbital.JobGroup
-	err := store.ChainTransaction(ctx, s.transactor,
+	err = store.ChainTransaction(ctx, s.transactor,
 		validator.ValidateTenant(tenantID),
 		validator.ValidateKeyParents(tenantID, keyID),
 		func(ctx context.Context, stores store.Stores) error {
@@ -135,9 +143,10 @@ func (s *KeyService) ActivateKey(ctx context.Context, req *ActivateKeyRequest) (
 func (s *KeyService) DeactivateKey(ctx context.Context, req *DeactivateKeyRequest) (*DeactivateKeyResponse, error) {
 	tenantID := req.GetTenantId()
 	keyID := req.GetId()
+	keyName := req.GetName()
 
 	if err := validator.ValidateKeyRequest(validator.KeyIdentifierInput{
-		TenantID: tenantID, KeyID: keyID,
+		TenantID: tenantID, ID: keyID, Name: keyName,
 	}); err != nil {
 		return nil, proto.ErrDetailsWithCode(
 			status.New(codes.InvalidArgument, err.Error()),
@@ -145,8 +154,13 @@ func (s *KeyService) DeactivateKey(ctx context.Context, req *DeactivateKeyReques
 		)
 	}
 
+	keyID, err := s.resolveKeyID(ctx, tenantID, keyID, keyName)
+	if err != nil {
+		return nil, err
+	}
+
 	var group orbital.JobGroup
-	err := store.ChainTransaction(ctx, s.transactor,
+	err = store.ChainTransaction(ctx, s.transactor,
 		validator.ValidateTenant(tenantID),
 		func(ctx context.Context, stores store.Stores) error {
 			grp, err := orchestrator.ApplyKeyAction(ctx, stores, s.preparer, orchestrator.ApplyKeyActionRequest{
@@ -193,9 +207,10 @@ func (s *KeyService) DeactivateKey(ctx context.Context, req *DeactivateKeyReques
 func (s *KeyService) SuspendKey(ctx context.Context, req *SuspendKeyRequest) (*SuspendKeyResponse, error) {
 	tenantID := req.GetTenantId()
 	keyID := req.GetId()
+	keyName := req.GetName()
 
 	if err := validator.ValidateKeyRequest(validator.KeyIdentifierInput{
-		TenantID: tenantID, KeyID: keyID,
+		TenantID: tenantID, ID: keyID, Name: keyName,
 	}); err != nil {
 		return nil, proto.ErrDetailsWithCode(
 			status.New(codes.InvalidArgument, err.Error()),
@@ -203,8 +218,13 @@ func (s *KeyService) SuspendKey(ctx context.Context, req *SuspendKeyRequest) (*S
 		)
 	}
 
+	keyID, err := s.resolveKeyID(ctx, tenantID, keyID, keyName)
+	if err != nil {
+		return nil, err
+	}
+
 	var group orbital.JobGroup
-	err := store.ChainTransaction(ctx, s.transactor,
+	err = store.ChainTransaction(ctx, s.transactor,
 		validator.ValidateTenant(tenantID),
 		func(ctx context.Context, stores store.Stores) error {
 			grp, err := orchestrator.ApplyKeyAction(ctx, stores, s.preparer, orchestrator.ApplyKeyActionRequest{
@@ -247,9 +267,10 @@ func (s *KeyService) SuspendKey(ctx context.Context, req *SuspendKeyRequest) (*S
 func (s *KeyService) CompromiseKey(ctx context.Context, req *CompromiseKeyRequest) (*CompromiseKeyResponse, error) {
 	tenantID := req.GetTenantId()
 	keyID := req.GetId()
+	keyName := req.GetName()
 
 	if err := validator.ValidateKeyRequest(validator.KeyIdentifierInput{
-		TenantID: tenantID, KeyID: keyID,
+		TenantID: tenantID, ID: keyID, Name: keyName,
 	}); err != nil {
 		return nil, proto.ErrDetailsWithCode(
 			status.New(codes.InvalidArgument, err.Error()),
@@ -257,8 +278,13 @@ func (s *KeyService) CompromiseKey(ctx context.Context, req *CompromiseKeyReques
 		)
 	}
 
+	keyID, err := s.resolveKeyID(ctx, tenantID, keyID, keyName)
+	if err != nil {
+		return nil, err
+	}
+
 	var group orbital.JobGroup
-	err := store.ChainTransaction(ctx, s.transactor,
+	err = store.ChainTransaction(ctx, s.transactor,
 		validator.ValidateTenant(tenantID),
 		func(ctx context.Context, stores store.Stores) error {
 			grp, err := orchestrator.ApplyKeyAction(ctx, stores, s.preparer, orchestrator.ApplyKeyActionRequest{
@@ -314,9 +340,10 @@ func (s *KeyService) CompromiseKey(ctx context.Context, req *CompromiseKeyReques
 func (s *KeyService) DestroyKey(ctx context.Context, req *DestroyKeyRequest) (*DestroyKeyResponse, error) {
 	tenantID := req.GetTenantId()
 	keyID := req.GetId()
+	keyName := req.GetName()
 
 	if err := validator.ValidateKeyRequest(validator.KeyIdentifierInput{
-		TenantID: tenantID, KeyID: keyID,
+		TenantID: tenantID, ID: keyID, Name: keyName,
 	}); err != nil {
 		return nil, proto.ErrDetailsWithCode(
 			status.New(codes.InvalidArgument, err.Error()),
@@ -324,8 +351,13 @@ func (s *KeyService) DestroyKey(ctx context.Context, req *DestroyKeyRequest) (*D
 		)
 	}
 
+	keyID, err := s.resolveKeyID(ctx, tenantID, keyID, keyName)
+	if err != nil {
+		return nil, err
+	}
+
 	var group orbital.JobGroup
-	err := store.ChainTransaction(ctx, s.transactor,
+	err = store.ChainTransaction(ctx, s.transactor,
 		validator.ValidateTenant(tenantID),
 		func(ctx context.Context, stores store.Stores) error {
 			grp, err := orchestrator.ApplyKeyAction(ctx, stores, s.preparer, orchestrator.ApplyKeyActionRequest{
@@ -381,9 +413,10 @@ func (s *KeyService) DestroyKey(ctx context.Context, req *DestroyKeyRequest) (*D
 func (s *KeyService) RotateKey(ctx context.Context, req *RotateKeyRequest) (*RotateKeyResponse, error) {
 	tenantID := req.GetTenantId()
 	keyID := req.GetId()
+	keyName := req.GetName()
 
 	if err := validator.ValidateKeyRequest(validator.KeyIdentifierInput{
-		TenantID: tenantID, KeyID: keyID,
+		TenantID: tenantID, ID: keyID, Name: keyName,
 	}); err != nil {
 		return nil, proto.ErrDetailsWithCode(
 			status.New(codes.InvalidArgument, err.Error()),
@@ -391,8 +424,13 @@ func (s *KeyService) RotateKey(ctx context.Context, req *RotateKeyRequest) (*Rot
 		)
 	}
 
+	keyID, err := s.resolveKeyID(ctx, tenantID, keyID, keyName)
+	if err != nil {
+		return nil, err
+	}
+
 	var group orbital.JobGroup
-	err := store.ChainTransaction(ctx, s.transactor,
+	err = store.ChainTransaction(ctx, s.transactor,
 		validator.ValidateTenant(tenantID),
 		validator.ValidateKeyParents(tenantID, keyID),
 		validator.ValidateKeyRotatable(tenantID, keyID, s.config.Hierarchy),
@@ -557,6 +595,28 @@ func (s *KeyService) prepareAnnounceJobGroup(newKey *model.Key) func(ctx context
 		_, err = s.preparer.PrepareJobGroup(ctx, jobGroup)
 		return err
 	}
+}
+
+func (s *KeyService) resolveKeyID(ctx context.Context, tenantID, keyID, keyName string) (string, error) {
+	if keyID != "" {
+		return keyID, nil
+	}
+	res, err := s.keyStore.GetKeyByName(ctx, store.GetKeyByNameQuery{
+		TenantID: tenantID,
+		Name:     keyName,
+	})
+	if err != nil {
+		if errors.Is(err, store.ErrKeyNotFound) {
+			return "", proto.ErrDetailsWithCode(
+				status.New(codes.NotFound, "key not found"),
+				proto.Code_ERROR_CODE_ABORT)
+		}
+		return "", proto.ErrDetailsWithCode(
+			status.New(codes.Internal, "failed to get key"),
+			proto.Code_ERROR_CODE_RETRY,
+		)
+	}
+	return res.ID, nil
 }
 
 func mappedOrInternal(err error) error {

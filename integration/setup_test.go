@@ -566,7 +566,7 @@ func assertAction(
 func compromiseKey(t *testing.T, cli keys.KeyServiceClient, tenantID, keyID string, cascading bool) string {
 	t.Helper()
 	r, err := cli.CompromiseKey(t.Context(), &keys.CompromiseKeyRequest{
-		Id:        keyID,
+		Key:       &keys.CompromiseKeyRequest_Id{Id: keyID},
 		TenantId:  tenantID,
 		Cascading: cascading,
 	})
@@ -578,7 +578,7 @@ func compromiseKey(t *testing.T, cli keys.KeyServiceClient, tenantID, keyID stri
 func deactivateKey(t *testing.T, cli keys.KeyServiceClient, tenantID, keyID string, cascading bool) string {
 	t.Helper()
 	r, err := cli.DeactivateKey(t.Context(), &keys.DeactivateKeyRequest{
-		Id:        keyID,
+		Key:       &keys.DeactivateKeyRequest_Id{Id: keyID},
 		TenantId:  tenantID,
 		Cascading: cascading,
 	})
@@ -590,7 +590,7 @@ func deactivateKey(t *testing.T, cli keys.KeyServiceClient, tenantID, keyID stri
 func activateKey(t *testing.T, cli keys.KeyServiceClient, tenantID, keyID string, cascading bool) string {
 	t.Helper()
 	r, err := cli.ActivateKey(t.Context(), &keys.ActivateKeyRequest{
-		Id:        keyID,
+		Key:       &keys.ActivateKeyRequest_Id{Id: keyID},
 		TenantId:  tenantID,
 		Cascading: cascading,
 	})
@@ -649,7 +649,7 @@ func assertKMIPKeyVersionNotFound(t *testing.T, cli *kmipclient.Client, tenantID
 func suspendKey(t *testing.T, cli keys.KeyServiceClient, tenantID, keyID string, cascading bool) string {
 	t.Helper()
 	r, err := cli.SuspendKey(t.Context(), &keys.SuspendKeyRequest{
-		Id:        keyID,
+		Key:       &keys.SuspendKeyRequest_Id{Id: keyID},
 		TenantId:  tenantID,
 		Cascading: cascading,
 	})
@@ -1386,7 +1386,7 @@ func deactivateKeyCli(t *testing.T, homeDir, port, tenantID, keyID string, casca
 func destroyKey(t *testing.T, cli keys.KeyServiceClient, tenantID, keyID string, cascading bool) string {
 	t.Helper()
 	r, err := cli.DestroyKey(t.Context(), &keys.DestroyKeyRequest{
-		Id:        keyID,
+		Key:       &keys.DestroyKeyRequest_Id{Id: keyID},
 		TenantId:  tenantID,
 		Cascading: cascading,
 	})
@@ -1404,6 +1404,112 @@ func destroyKeyCli(t *testing.T, homeDir, port, tenantID, keyID string, cascadin
 func rotateKeyCli(t *testing.T, homeDir, port, tenantID, keyID string, cascading bool) string {
 	t.Helper()
 	return keyActionCli(t, "rotate", homeDir, port, tenantID, keyID, cascading)
+}
+
+// activateKeyByName transitions a key to Active state by name, returns the job group ID.
+func activateKeyByName(t *testing.T, cli keys.KeyServiceClient, tenantID, name string, cascading bool) string {
+	t.Helper()
+	r, err := cli.ActivateKey(t.Context(), &keys.ActivateKeyRequest{
+		Key:       &keys.ActivateKeyRequest_Name{Name: name},
+		TenantId:  tenantID,
+		Cascading: cascading,
+	})
+	require.NoError(t, err)
+	return r.GetJobGroupId()
+}
+
+// deactivateKeyByName marks a key as deactivated by name, returns the job group ID.
+func deactivateKeyByName(t *testing.T, cli keys.KeyServiceClient, tenantID, name string, cascading bool) string {
+	t.Helper()
+	r, err := cli.DeactivateKey(t.Context(), &keys.DeactivateKeyRequest{
+		Key:       &keys.DeactivateKeyRequest_Name{Name: name},
+		TenantId:  tenantID,
+		Cascading: cascading,
+	})
+	require.NoError(t, err)
+	return r.GetJobGroupId()
+}
+
+// suspendKeyByName transitions a key to Suspended state by name, returns the job group ID.
+func suspendKeyByName(t *testing.T, cli keys.KeyServiceClient, tenantID, name string, cascading bool) string {
+	t.Helper()
+	r, err := cli.SuspendKey(t.Context(), &keys.SuspendKeyRequest{
+		Key:       &keys.SuspendKeyRequest_Name{Name: name},
+		TenantId:  tenantID,
+		Cascading: cascading,
+	})
+	require.NoError(t, err)
+	return r.GetJobGroupId()
+}
+
+// compromiseKeyByName marks a key as compromised by name, returns the job group ID.
+func compromiseKeyByName(t *testing.T, cli keys.KeyServiceClient, tenantID, name string, cascading bool) string {
+	t.Helper()
+	r, err := cli.CompromiseKey(t.Context(), &keys.CompromiseKeyRequest{
+		Key:       &keys.CompromiseKeyRequest_Name{Name: name},
+		TenantId:  tenantID,
+		Cascading: cascading,
+	})
+	require.NoError(t, err)
+	return r.GetJobGroupId()
+}
+
+// destroyKeyByName marks a key as destroyed by name, returns the job group ID.
+func destroyKeyByName(t *testing.T, cli keys.KeyServiceClient, tenantID, name string, cascading bool) string {
+	t.Helper()
+	r, err := cli.DestroyKey(t.Context(), &keys.DestroyKeyRequest{
+		Key:       &keys.DestroyKeyRequest_Name{Name: name},
+		TenantId:  tenantID,
+		Cascading: cascading,
+	})
+	require.NoError(t, err)
+	return r.GetJobGroupId()
+}
+
+func activateKeyByNameCli(t *testing.T, homeDir, port, tenantID, name string, cascading bool) string {
+	return keyActionByNameCli(t, "activate", homeDir, port, tenantID, name, cascading)
+}
+
+func suspendKeyByNameCli(t *testing.T, homeDir, port, tenantID, name string, cascading bool) string {
+	return keyActionByNameCli(t, "suspend", homeDir, port, tenantID, name, cascading)
+}
+
+func compromiseKeyByNameCli(t *testing.T, homeDir, port, tenantID, name string, cascading bool) string {
+	return keyActionByNameCli(t, "mark-compromised", homeDir, port, tenantID, name, cascading)
+}
+
+func deactivateKeyByNameCli(t *testing.T, homeDir, port, tenantID, name string, cascading bool) string {
+	return keyActionByNameCli(t, "deactivate", homeDir, port, tenantID, name, cascading)
+}
+
+func destroyKeyByNameCli(t *testing.T, homeDir, port, tenantID, name string, cascading bool) string {
+	return keyActionByNameCli(t, "destroy", homeDir, port, tenantID, name, cascading)
+}
+
+func rotateKeyByNameCli(t *testing.T, homeDir, port, tenantID, name string, cascading bool) string {
+	return keyActionByNameCli(t, "rotate", homeDir, port, tenantID, name, cascading)
+}
+
+// keyActionByNameCli performs a key action by name via the CLI binary and returns the job group ID.
+func keyActionByNameCli(t *testing.T, action, homeDir, port, tenantID, name string, cascading bool) string {
+	t.Helper()
+	ctx := t.Context()
+	args := []string{
+		action, "key",
+		"--tenant-id", tenantID,
+		"--name", name,
+		"--json",
+		"--server", "localhost:" + port,
+	}
+	if cascading {
+		args = append(args, "--cascading")
+	}
+
+	cmd := newCLICommand(ctx, homeDir, args...)
+	output, err := cmd.CombinedOutput()
+	require.NoError(t, err, "command should succeed, output: %s", string(output))
+	r := decodeJobGroup(t, output)
+	return r.ID
 }
 
 // runCliExpectError runs the CLI binary, requires it to fail, and returns its combined output.
