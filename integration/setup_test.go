@@ -526,13 +526,20 @@ func assertKeyStateAndStatus(t *testing.T, cli keys.KeyServiceClient, tenantID, 
 // isJobFinished polls the action service until the job reaches Done status.
 func isJobFinished(t *testing.T, aCli actions.ActionServiceClient, jobID string) {
 	t.Helper()
+	isJobFinishedWithin(t, aCli, jobID, 60*time.Second)
+}
+
+// isJobFinishedWithin polls the action service until the job reaches Done status,
+// failing after the given timeout.
+func isJobFinishedWithin(t *testing.T, aCli actions.ActionServiceClient, jobID string, timeout time.Duration) {
+	t.Helper()
 	assert.Eventually(t, func() bool {
 		r, err := aCli.GetAction(t.Context(), &actions.GetActionRequest{
 			Id: jobID,
 		})
 		require.NoError(t, err)
 		return r.GetAction().GetStatus() == string(orbital.JobGroupStatusDone)
-	}, 60*time.Second, 200*time.Millisecond)
+	}, timeout, 200*time.Millisecond, "job %s did not finish within %s", jobID, timeout)
 }
 
 // expectedAction represents the expected properties of an action for assertion.

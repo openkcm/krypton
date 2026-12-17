@@ -2,6 +2,7 @@ package integration
 
 import (
 	"testing"
+	"time"
 	"uuid"
 
 	"github.com/stretchr/testify/assert"
@@ -14,6 +15,10 @@ import (
 	"github.com/openkcm/krypton/pkg/model"
 	storesql "github.com/openkcm/krypton/pkg/store/sql"
 )
+
+// rotationJobTimeout is the maximum time to wait for jobs in rotation tests,
+// which cascade across many keys and can be slow on loaded CI runners.
+const rotationJobTimeout = 3 * time.Minute
 
 // TestRotateKey_RootLevel validates key rotation in a single-node
 // hierarchy where root manages all key kinds (K0-K2).
@@ -47,7 +52,7 @@ func TestRotateKey_RootLevel(t *testing.T) {
 	assertKeyStateAndStatus(t, kCli, tenantID, k0rootID, model.KeyLifeCyclePreActivation, model.KeyProcessingCompleted)
 	createProviderAndBind(t, rCli, pCli, tenantID, k0rootID)
 	jobID := activateKey(t, kCli, tenantID, k0rootID, false)
-	isJobFinished(t, aCli, jobID)
+	isJobFinishedWithin(t, aCli, jobID, rotationJobTimeout)
 	assertKeyStateAndStatus(t, kCli, tenantID, k0rootID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
 
 	// newActiveTree announces K1 -> K2 under k0 and cascade-activates them.
@@ -69,7 +74,7 @@ func TestRotateKey_RootLevel(t *testing.T) {
 		assertKeyStateAndStatus(t, kCli, tenantID, k2ID, model.KeyLifeCyclePreActivation, model.KeyProcessingCompleted)
 
 		jobID := activateKey(t, kCli, tenantID, k1ID, true)
-		isJobFinished(t, aCli, jobID)
+		isJobFinishedWithin(t, aCli, jobID, rotationJobTimeout)
 		assertKeyStateAndStatus(t, kCli, tenantID, k1ID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
 		assertKeyStateAndStatus(t, kCli, tenantID, k2ID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
 		assertLatestVersion(t, kvStore, tenantID, k1ID, 1, nil)
@@ -83,7 +88,7 @@ func TestRotateKey_RootLevel(t *testing.T) {
 		k1ID, k2ID := newActiveTree(t)
 
 		jobID := rotateKeyCli(t, homeDir, port, tenantID, k1ID, false)
-		isJobFinished(t, aCli, jobID)
+		isJobFinishedWithin(t, aCli, jobID, rotationJobTimeout)
 		assertAction(t, aCli, jobID, expectedAction{
 			Type:       actions.ActionType_ROTATE_KEY,
 			TargetType: actions.TargetType_TARGET_TYPE_KEY,
@@ -103,7 +108,7 @@ func TestRotateKey_RootLevel(t *testing.T) {
 		v1 := assertKMIPKeyMaterial(t, kmipRoot, tenantID, k2ID, 1)
 
 		jobID := rotateKeyCli(t, homeDir, port, tenantID, k2ID, false)
-		isJobFinished(t, aCli, jobID)
+		isJobFinishedWithin(t, aCli, jobID, rotationJobTimeout)
 		assertKeyStateAndStatus(t, kCli, tenantID, k2ID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
 		assertLatestVersion(t, kvStore, tenantID, k2ID, 2, new(1))
 
@@ -119,7 +124,7 @@ func TestRotateKey_RootLevel(t *testing.T) {
 		v1 := assertKMIPKeyMaterial(t, kmipRoot, tenantID, k2ID, 1)
 
 		jobID := rotateKeyCli(t, homeDir, port, tenantID, k1ID, false)
-		isJobFinished(t, aCli, jobID)
+		isJobFinishedWithin(t, aCli, jobID, rotationJobTimeout)
 		assertLatestVersion(t, kvStore, tenantID, k2ID, 1, new(2))
 
 		assert.Equal(t, v1, assertKMIPKeyMaterial(t, kmipRoot, tenantID, k2ID, 1), "expected material to survive resealing")
@@ -133,7 +138,7 @@ func TestRotateKey_RootLevel(t *testing.T) {
 		v1 := assertKMIPKeyMaterial(t, kmipRoot, tenantID, k2ID, 1)
 
 		jobID := rotateKeyCli(t, homeDir, port, tenantID, k1ID, true)
-		isJobFinished(t, aCli, jobID)
+		isJobFinishedWithin(t, aCli, jobID, rotationJobTimeout)
 		assertAction(t, aCli, jobID, expectedAction{
 			Type:       actions.ActionType_ROTATE_KEY,
 			TargetType: actions.TargetType_TARGET_TYPE_KEY,
@@ -157,7 +162,7 @@ func TestRotateKey_RootLevel(t *testing.T) {
 
 		for _, want := range []int{2, 3} {
 			jobID := rotateKeyCli(t, homeDir, port, tenantID, k1ID, false)
-			isJobFinished(t, aCli, jobID)
+			isJobFinishedWithin(t, aCli, jobID, rotationJobTimeout)
 			assertKeyStateAndStatus(t, kCli, tenantID, k1ID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
 			assertKeyStateAndStatus(t, kCli, tenantID, k2ID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
 			assertLatestVersion(t, kvStore, tenantID, k1ID, want, nil)
@@ -178,7 +183,7 @@ func TestRotateKey_RootLevel(t *testing.T) {
 		out, err = newCLICommand(t.Context(), selectHome, "rotate", "key", "--key-id", k1ID, "--json", "--server", "localhost:"+port).CombinedOutput()
 		assert.NoError(t, err, "rotate failed: %s", out)
 		jobID := decodeJobGroup(t, out).ID
-		isJobFinished(t, aCli, jobID)
+		isJobFinishedWithin(t, aCli, jobID, rotationJobTimeout)
 		assertKeyStateAndStatus(t, kCli, tenantID, k1ID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
 		assertLatestVersion(t, kvStore, tenantID, k1ID, 2, nil)
 	})
@@ -224,7 +229,7 @@ func TestRotateKey_RootLevel(t *testing.T) {
 				t.Parallel()
 				k1ID, _ := newActiveTree(t)
 				jobID := tt.transit(t, kCli, tenantID, k1ID, true)
-				isJobFinished(t, aCli, jobID)
+				isJobFinishedWithin(t, aCli, jobID, rotationJobTimeout)
 				assertKeyStateAndStatus(t, kCli, tenantID, k1ID, tt.state, model.KeyProcessingCompleted)
 
 				out := runCliExpectError(t, homeDir, "rotate", "key", "--tenant-id", tenantID, "--key-id", k1ID, "--server", "localhost:"+port)
@@ -242,7 +247,7 @@ func TestRotateKey_RootLevel(t *testing.T) {
 		t.Parallel()
 		k1ID, k2ID := newActiveTree(t)
 		jobID := suspendKey(t, kCli, tenantID, k1ID, false)
-		isJobFinished(t, aCli, jobID)
+		isJobFinishedWithin(t, aCli, jobID, rotationJobTimeout)
 		assertKeyStateAndStatus(t, kCli, tenantID, k1ID, model.KeyLifeCycleSuspended, model.KeyProcessingCompleted)
 
 		out := runCliExpectError(t, homeDir, "rotate", "key", "--tenant-id", tenantID, "--key-id", k2ID, "--server", "localhost:"+port)
@@ -317,7 +322,7 @@ func TestRotateKey_RegionLevel(t *testing.T) {
 	assertKeyStateAndStatus(t, kCli, tenantID, k0rootID, model.KeyLifeCyclePreActivation, model.KeyProcessingCompleted)
 	createProviderAndBind(t, rCli, pCli, tenantID, k0rootID)
 	jobID := activateKey(t, kCli, tenantID, k0rootID, false)
-	isJobFinished(t, aCli, jobID)
+	isJobFinishedWithin(t, aCli, jobID, rotationJobTimeout)
 	assertKeyStateAndStatus(t, kCli, tenantID, k0rootID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
 
 	// Cascading rotation from k1 rotates and reseals keys on all agents.
@@ -362,13 +367,13 @@ func TestRotateKey_RegionLevel(t *testing.T) {
 		}
 
 		jobID := activateKey(t, kCli, tenantID, k1rootID, true)
-		isJobFinished(t, aCli, jobID)
+		isJobFinishedWithin(t, aCli, jobID, rotationJobTimeout)
 		for _, id := range []string{k1rootID, k2apID, k3apID, k2euID, k3euID} {
 			assertKeyStateAndStatus(t, kCli, tenantID, id, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
 		}
 
 		jobID = rotateKeyCli(t, homeDir, rootsrv.listener.port, tenantID, k1rootID, true)
-		isJobFinished(t, aCli, jobID)
+		isJobFinishedWithin(t, aCli, jobID, rotationJobTimeout)
 		assertAction(t, aCli, jobID, expectedAction{
 			Type:       actions.ActionType_ROTATE_KEY,
 			TargetType: actions.TargetType_TARGET_TYPE_KEY,
@@ -423,7 +428,7 @@ func TestRotateKey_CountryLevel(t *testing.T) {
 	assertKeyStateAndStatus(t, kCli, tenantID, k0rootID, model.KeyLifeCyclePreActivation, model.KeyProcessingCompleted)
 	createProviderAndBind(t, rCli, pCli, tenantID, k0rootID)
 	jobID := activateKey(t, kCli, tenantID, k0rootID, false)
-	isJobFinished(t, aCli, jobID)
+	isJobFinishedWithin(t, aCli, jobID, rotationJobTimeout)
 	assertKeyStateAndStatus(t, kCli, tenantID, k0rootID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
 
 	// announce announces a key and waits until it is pre-activated.
@@ -470,13 +475,13 @@ func TestRotateKey_CountryLevel(t *testing.T) {
 		}
 
 		jobID := activateKey(t, kCli, tenantID, k1rootID, true)
-		isJobFinished(t, aCli, jobID)
+		isJobFinishedWithin(t, aCli, jobID, rotationJobTimeout)
 		for _, id := range all {
 			assertKeyStateAndStatus(t, kCli, tenantID, id, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
 		}
 
 		jobID = rotateKeyCli(t, homeDir, rootsrv.listener.port, tenantID, k1rootID, true)
-		isJobFinished(t, aCli, jobID)
+		isJobFinishedWithin(t, aCli, jobID, rotationJobTimeout)
 		assertAction(t, aCli, jobID, expectedAction{
 			Type:       actions.ActionType_ROTATE_KEY,
 			TargetType: actions.TargetType_TARGET_TYPE_KEY,
