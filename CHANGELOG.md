@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.5.0 (2026-12-17)
+
+## What's Changed
+* test: add aws kms emulator test by @ykld-work in https://github.com/openkcm/krypton/pull/311
+* chore(deps): bump actions/setup-go from 7.0.0 to 7.1.0 by @dependabot[bot] in https://github.com/openkcm/krypton/pull/304
+* chore(deps): bump actions/create-github-app-token from 3.3.0 to 3.4.0 by @dependabot[bot] in https://github.com/openkcm/krypton/pull/308
+* feat: add deactivate key CLI command and integration tests by @jithinkunjachan in https://github.com/openkcm/krypton/pull/315
+* feat: apply rotation job group by @fabenan-f in https://github.com/openkcm/krypton/pull/316
+* feat: validate key labels against labels spec by @ykld-work in https://github.com/openkcm/krypton/pull/319
+* chore(deps): update deps and go to 1.27.3 by @jithinkunjachan in https://github.com/openkcm/krypton/pull/322
+* chore(deps): bump github.com/moby/moby/api from 1.56.1 to 1.57.0 by @dependabot[bot] in https://github.com/openkcm/krypton/pull/314
+* chore(deps): bump distroless/static-debian12 from `e8a4044` to `afa5c87` by @dependabot[bot] in https://github.com/openkcm/krypton/pull/321
+* feat: add job group labels to key actions by @jithinkunjachan in https://github.com/openkcm/krypton/pull/324
+* feat: add aws web identity to root key contract by @ykld-work in https://github.com/openkcm/krypton/pull/331
+* feat: add destroy lifecyclestate by @jithinkunjachan in https://github.com/openkcm/krypton/pull/330
+* feat: delete vault secret when key version transitions to destroyed by @jithinkunjachan in https://github.com/openkcm/krypton/pull/332
+* feat: add rotate task handler by @fabenan-f in https://github.com/openkcm/krypton/pull/334
+* feat: support aws web identity auth for aws kms by @ykld-work in https://github.com/openkcm/krypton/pull/333
+* feat: add destroy task handler by @jithinkunjachan in https://github.com/openkcm/krypton/pull/337
+* feat: add resealing on agent side by @fabenan-f in https://github.com/openkcm/krypton/pull/336
+* feat: add rotate handler and cli by @fabenan-f in https://github.com/openkcm/krypton/pull/340
+* feat: add list key versions handler and cli by @fabenan-f in https://github.com/openkcm/krypton/pull/341
+* chore(deps): bump github.com/aws/aws-sdk-go-v2/service/sts from 1.53.1 to 1.56.1 by @dependabot[bot] in https://github.com/openkcm/krypton/pull/329
+* chore(deps): bump googleapis/release-please-action from 5.0.0 to 5.0.2 by @dependabot[bot] in https://github.com/openkcm/krypton/pull/339
+* chore(deps): bump github.com/aws/aws-sdk-go-v2/service/iam from 1.68.0 to 1.71.0 by @dependabot[bot] in https://github.com/openkcm/krypton/pull/328
+* chore(deps): bump github.com/aws/aws-sdk-go-v2/credentials from 1.21.4 to 1.21.11 by @dependabot[bot] in https://github.com/openkcm/krypton/pull/326
+* chore(deps): bump github.com/aws/aws-sdk-go-v2/service/kms from 1.63.1 to 1.64.1 by @dependabot[bot] in https://github.com/openkcm/krypton/pull/345
+* chore(deps): bump modernc.org/sqlite from 1.63.0 to 1.64.0 by @dependabot[bot] in https://github.com/openkcm/krypton/pull/346
+* chore(deps): bump google.golang.org/grpc from 1.85.0 to 1.86.0 by @dependabot[bot] in https://github.com/openkcm/krypton/pull/344
+* chore(deps): bump github.com/openkcm/orbital from 0.7.0 to 0.8.0 by @dependabot[bot] in https://github.com/openkcm/krypton/pull/343
+
+
+**Full Changelog**: https://github.com/openkcm/krypton/compare/v0.4.0...v0.5.0
+
 ## 0.4.0 (2026-11-24)
 
 ## What's Changed
