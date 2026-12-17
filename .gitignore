@@ -39,5 +39,4 @@ go.work
 
 tmp/
 
-# Demo, linked from krypton-workspace (make demo-link)
 /demo
