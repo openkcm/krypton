@@ -38,3 +38,6 @@ go.work
 *.iml
 
 tmp/
+
+# Demo, linked from krypton-workspace (make demo-link)
+/demo
