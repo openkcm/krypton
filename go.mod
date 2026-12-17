@@ -7,7 +7,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/credentials v1.21.11
 	github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider v1.80.3
 	github.com/aws/aws-sdk-go-v2/service/iam v1.71.0
-	github.com/aws/aws-sdk-go-v2/service/kms v1.63.1
+	github.com/aws/aws-sdk-go-v2/service/kms v1.64.1
 	github.com/aws/aws-sdk-go-v2/service/sts v1.56.1
 	github.com/go-viper/mapstructure/v2 v2.5.0
 	github.com/lib/pq v1.12.3
