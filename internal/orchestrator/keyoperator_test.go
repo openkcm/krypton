@@ -373,7 +373,7 @@ func TestCreateVersion(t *testing.T) {
 
 		// then
 		require.NotNil(t, or)
-		assertTaskRetry(t, applyResponse(t, or))
+		assertCommitAndRetryStage(t, applyResponse(t, or))
 		require.NoError(t, or.CheckRollback())
 		assert.Nil(t, p.KeyVersion)
 		assertVersionCount(t, env.rootKvs, key, 0)
