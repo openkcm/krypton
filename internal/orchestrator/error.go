@@ -68,14 +68,14 @@ func OrbitalComplete() *OrbitalOperatorError {
 }
 
 // Apply writes the task disposition to resp.
-func (r *OrbitalOperatorError) Apply(resp *orbital.HandlerResponse) {
-	switch r.status {
+func (m *OrbitalOperatorError) Apply(resp *orbital.HandlerResponse) {
+	switch m.status {
 	case orbitalStatusContinue:
-		resp.ContinueAndWaitFor(r.retryBackoff)
+		resp.ContinueAndWaitFor(m.retryBackoff)
 	case orbitalStatusFail:
 		errMsg := ""
-		if r.err != nil {
-			errMsg = r.err.Error()
+		if m.err != nil {
+			errMsg = m.err.Error()
 		}
 		resp.Fail(errMsg)
 	case orbitalStatusComplete:
@@ -86,14 +86,14 @@ func (r *OrbitalOperatorError) Apply(resp *orbital.HandlerResponse) {
 }
 
 // Error implements [error].
-func (r *OrbitalOperatorError) Error() string {
-	return fmt.Sprintf("orbital response: status=%v, err=%v", r.status, r.err)
+func (m *OrbitalOperatorError) Error() string {
+	return fmt.Sprintf("orbital response: status=%v, err=%v", m.status, m.err)
 }
 
 // checkRollback returns an error to trigger rollback, or nil to allow commit.
-func (r *OrbitalOperatorError) checkRollback() error {
-	if r == nil || r.status != orbitalStatusContinue {
+func (m *OrbitalOperatorError) checkRollback() error {
+	if m == nil || m.status != orbitalStatusContinue {
 		return nil
 	}
-	return r.err
+	return m.err
 }

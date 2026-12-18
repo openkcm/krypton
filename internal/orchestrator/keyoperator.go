@@ -266,10 +266,7 @@ func (m *KeyOperator) UpsertRemoteKeyVersion(ctx context.Context) *OrbitalOperat
 
 	k := m.Key
 
-	req := keyVersionRequest(*m.KeyVersion)
-	req.ProcessingState = string(model.KeyVersionUsable)
-	req.LifecycleState = string(k.LifeCycleState)
-	_, err := keyversions.NewKeyVersionServiceClient(conn).UpsertKeyVersion(ctx, req)
+	err := upsertRemoteKeyVersion(ctx, keyversions.NewKeyVersionServiceClient(conn), *m.KeyVersion, k.LifeCycleState, model.KeyVersionUsable)
 	if err == nil {
 		return nil
 	}
@@ -348,7 +345,7 @@ func (m *KeyOperator) createNewVersion(ctx context.Context, version int) *Orbita
 			return OrbitalContinue(err)
 		}
 		if parent.KeyProcessingState.Status == model.KeyProcessingRotating {
-			return OrbitalContinue(nil)
+			return OrbitalCommitAndRetryStage()
 		}
 		kv, err := currentKeyVersion(ctx, m.cfg.Stores.KeyVersions, key.TenantID, *key.ParentID)
 		if errors.Is(err, keyprocessor.ErrNoUsableKeyVersion) {
@@ -401,20 +398,6 @@ func (m *KeyOperator) isComplete() error {
 		return fmt.Errorf("%w: key version is nil", ErrInternal)
 	}
 	return nil
-}
-
-func keyVersionRequest(kv model.KeyVersion) *keyversions.UpsertKeyVersionRequest {
-	req := &keyversions.UpsertKeyVersionRequest{
-		TenantId: kv.TenantID, KeyId: kv.KeyID, Version: int32(kv.Version), Revision: int32(kv.Revision),
-		LifecycleState: string(kv.LifeCycleState), ProcessingState: string(kv.ProcessingState),
-	}
-	if kv.ParentKeyID != nil {
-		req.ParentId = *kv.ParentKeyID
-	}
-	if kv.ParentKeyVersion != nil {
-		req.ParentVersion = int32(*kv.ParentKeyVersion)
-	}
-	return req
 }
 
 func markKeyVersionUsable(ctx context.Context, versions store.KeyVersion, kv model.KeyVersion, lifecycle model.KeyLifeCycleState) error {
