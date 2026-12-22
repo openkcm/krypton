@@ -41,7 +41,7 @@ func TestTransaction(t *testing.T) {
 
 		// then
 		require.NoError(t, err)
-		got, err := keyStore.GetKeyByID(ctx, key.ID, key.TenantID)
+		got, err := getKey(t, keyStore, key.ID, key.TenantID)
 		require.NoError(t, err)
 		assert.Equal(t, key.ID, got.ID)
 	})
@@ -61,7 +61,7 @@ func TestTransaction(t *testing.T) {
 
 		// then
 		require.ErrorIs(t, err, errBoom)
-		_, err = keyStore.GetKeyByID(ctx, key.ID, key.TenantID)
+		_, err = getKey(t, keyStore, key.ID, key.TenantID)
 		assert.ErrorIs(t, err, store.ErrKeyNotFound)
 	})
 
@@ -80,7 +80,7 @@ func TestTransaction(t *testing.T) {
 		})
 
 		// then
-		_, err := keyStore.GetKeyByID(ctx, key.ID, key.TenantID)
+		_, err := getKey(t, keyStore, key.ID, key.TenantID)
 		assert.ErrorIs(t, err, store.ErrKeyNotFound)
 	})
 
@@ -93,7 +93,7 @@ func TestTransaction(t *testing.T) {
 			if err := stores.Keys.CreateKey(ctx, key); err != nil {
 				return err
 			}
-			got, err := stores.Keys.GetKeyByID(ctx, key.ID, key.TenantID)
+			got, err := getKey(t, stores.Keys, key.ID, key.TenantID)
 			if err != nil {
 				return err
 			}
@@ -124,7 +124,7 @@ func TestTransaction(t *testing.T) {
 		// then: the inner transaction committed on its own, unaffected by
 		// the outer rollback
 		require.ErrorIs(t, err, errBoom)
-		got, err := keyStore.GetKeyByID(ctx, key.ID, key.TenantID)
+		got, err := getKey(t, keyStore, key.ID, key.TenantID)
 		require.NoError(t, err)
 		assert.Equal(t, key.ID, got.ID)
 	})
@@ -142,7 +142,7 @@ func TestTransaction(t *testing.T) {
 		barrier.Add(2)
 		runTx := func(readKey, writeKey model.Key) error {
 			return transactor.Transaction(ctx, func(ctx context.Context, stores store.Stores) error {
-				_, err := stores.Keys.GetKeyByID(ctx, readKey.ID, readKey.TenantID)
+				_, err := getKey(t, stores.Keys, readKey.ID, readKey.TenantID)
 				barrier.Done()
 				if err != nil {
 					return err
@@ -193,7 +193,7 @@ func TestTransaction(t *testing.T) {
 
 		// then
 		require.Error(t, err)
-		_, err = keyStore.GetKeyByID(ctx, key.ID, key.TenantID)
+		_, err = getKey(t, keyStore, key.ID, key.TenantID)
 		assert.ErrorIs(t, err, store.ErrKeyNotFound)
 	})
 }

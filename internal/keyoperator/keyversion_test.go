@@ -191,8 +191,8 @@ func TestInitKeyVersion(t *testing.T) {
 	errBoom := errors.New("boom")
 	parentID := "parent-1"
 
-	rootKey := &model.Key{ID: testKeyID, TenantID: testTenantID, Kind: "K0"}
-	nonRootKey := &model.Key{ID: testKeyID, TenantID: testTenantID, Kind: "K1", ParentID: &parentID}
+	rootKey := model.Key{ID: testKeyID, TenantID: testTenantID, Kind: "K0"}
+	nonRootKey := model.Key{ID: testKeyID, TenantID: testTenantID, Kind: "K1", ParentID: &parentID}
 
 	parentUsable := model.KeyVersion{
 		TenantID: testTenantID,
@@ -203,8 +203,8 @@ func TestInitKeyVersion(t *testing.T) {
 
 	t.Run("root key", func(t *testing.T) {
 		keys := &stubKeyStore{
-			getKeyByID: func(_ context.Context, _, _ string) (*model.Key, error) {
-				return rootKey, nil
+			getKey: func(_ context.Context, _ store.GetKeyQuery) (store.GetKeyResult, error) {
+				return store.GetKeyResult{Key: rootKey}, nil
 			},
 		}
 		resolve := keyoperator.InitKeyVersion(testTenantID, testKeyID)
@@ -221,8 +221,8 @@ func TestInitKeyVersion(t *testing.T) {
 
 	t.Run("non-root with usable parent version", func(t *testing.T) {
 		keys := &stubKeyStore{
-			getKeyByID: func(_ context.Context, _, _ string) (*model.Key, error) {
-				return nonRootKey, nil
+			getKey: func(_ context.Context, _ store.GetKeyQuery) (store.GetKeyResult, error) {
+				return store.GetKeyResult{Key: nonRootKey}, nil
 			},
 		}
 		kvStore := &stubKeyVersionStore{
@@ -246,8 +246,8 @@ func TestInitKeyVersion(t *testing.T) {
 
 	t.Run("GetKeyByID fails", func(t *testing.T) {
 		keys := &stubKeyStore{
-			getKeyByID: func(_ context.Context, _, _ string) (*model.Key, error) {
-				return nil, errBoom
+			getKey: func(_ context.Context, _ store.GetKeyQuery) (store.GetKeyResult, error) {
+				return store.GetKeyResult{}, errBoom
 			},
 		}
 		resolve := keyoperator.InitKeyVersion(testTenantID, testKeyID)
@@ -259,8 +259,8 @@ func TestInitKeyVersion(t *testing.T) {
 
 	t.Run("ListKeyVersions fails", func(t *testing.T) {
 		keys := &stubKeyStore{
-			getKeyByID: func(_ context.Context, _, _ string) (*model.Key, error) {
-				return nonRootKey, nil
+			getKey: func(_ context.Context, _ store.GetKeyQuery) (store.GetKeyResult, error) {
+				return store.GetKeyResult{Key: nonRootKey}, nil
 			},
 		}
 		kvStore := &stubKeyVersionStore{
@@ -277,8 +277,8 @@ func TestInitKeyVersion(t *testing.T) {
 
 	t.Run("parent has no usable version", func(t *testing.T) {
 		keys := &stubKeyStore{
-			getKeyByID: func(_ context.Context, _, _ string) (*model.Key, error) {
-				return nonRootKey, nil
+			getKey: func(_ context.Context, _ store.GetKeyQuery) (store.GetKeyResult, error) {
+				return store.GetKeyResult{Key: nonRootKey}, nil
 			},
 		}
 		kvStore := &stubKeyVersionStore{
@@ -294,16 +294,16 @@ func TestInitKeyVersion(t *testing.T) {
 
 	t.Run("memoizes across calls", func(t *testing.T) {
 		var getKeyCalls, listCalls int
-		firstKey := &model.Key{ID: testKeyID, TenantID: testTenantID, Kind: "K1", ParentID: &parentID}
-		secondKey := &model.Key{ID: "different-id", TenantID: testTenantID, Kind: "K1", ParentID: &parentID}
+		firstKey := model.Key{ID: testKeyID, TenantID: testTenantID, Kind: "K1", ParentID: &parentID}
+		secondKey := model.Key{ID: "different-id", TenantID: testTenantID, Kind: "K1", ParentID: &parentID}
 
 		keys := &stubKeyStore{
-			getKeyByID: func(_ context.Context, _, _ string) (*model.Key, error) {
+			getKey: func(_ context.Context, _ store.GetKeyQuery) (store.GetKeyResult, error) {
 				getKeyCalls++
 				if getKeyCalls == 1 {
-					return firstKey, nil
+					return store.GetKeyResult{Key: firstKey}, nil
 				}
-				return secondKey, nil
+				return store.GetKeyResult{Key: secondKey}, nil
 			},
 		}
 		kvStore := &stubKeyVersionStore{

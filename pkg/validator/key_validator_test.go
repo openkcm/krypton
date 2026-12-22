@@ -35,16 +35,11 @@ type stubKeyStore struct {
 	store.Key
 
 	getParentKeys func(ctx context.Context, query store.GetParentKeysQuery) (store.GetParentKeysResult, error)
-	getKeyByID    func(ctx context.Context, id, tenantID string) (*model.Key, error)
 	getKey        func(ctx context.Context, query store.GetKeyQuery) (store.GetKeyResult, error)
 }
 
 func (s *stubKeyStore) GetParentKeys(ctx context.Context, query store.GetParentKeysQuery) (store.GetParentKeysResult, error) {
 	return s.getParentKeys(ctx, query)
-}
-
-func (s *stubKeyStore) GetKeyByID(ctx context.Context, id, tenantID string) (*model.Key, error) {
-	return s.getKeyByID(ctx, id, tenantID)
 }
 
 func (s *stubKeyStore) GetKey(ctx context.Context, query store.GetKeyQuery) (store.GetKeyResult, error) {
@@ -72,9 +67,6 @@ func tenantReturning(err error) store.Tenant {
 
 func keyStoreReturning(key *model.Key, err error) store.Key {
 	return &stubKeyStore{
-		getKeyByID: func(_ context.Context, _, _ string) (*model.Key, error) {
-			return key, err
-		},
 		getKey: func(_ context.Context, _ store.GetKeyQuery) (store.GetKeyResult, error) {
 			if err != nil {
 				return store.GetKeyResult{}, err
@@ -858,7 +850,7 @@ func TestValidator_ValidateKeyUsage(t *testing.T) {
 
 	tests := []struct {
 		name      string
-		key       *model.Key
+		key       model.Key
 		getKeyErr error
 		usage     spec.KeyUsage
 		wantErr   error
@@ -877,7 +869,7 @@ func TestValidator_ValidateKeyUsage(t *testing.T) {
 		},
 		{
 			name: "key processing is not completed",
-			key: &model.Key{
+			key: model.Key{
 				LifeCycleState:     model.KeyLifeCycleActive,
 				KeyProcessingState: model.KeyProcessingState{Status: model.KeyProcessingPending},
 			},
@@ -886,7 +878,7 @@ func TestValidator_ValidateKeyUsage(t *testing.T) {
 		},
 		{
 			name: "usage permitted in lifecycle state",
-			key: &model.Key{
+			key: model.Key{
 				LifeCycleState:     model.KeyLifeCycleActive,
 				KeyProcessingState: model.KeyProcessingState{Status: model.KeyProcessingCompleted},
 			},
@@ -894,7 +886,7 @@ func TestValidator_ValidateKeyUsage(t *testing.T) {
 		},
 		{
 			name: "usage denied in lifecycle state",
-			key: &model.Key{
+			key: model.Key{
 				LifeCycleState:     model.KeyLifeCycleActive,
 				KeyProcessingState: model.KeyProcessingState{Status: model.KeyProcessingCompleted},
 			},
@@ -906,10 +898,10 @@ func TestValidator_ValidateKeyUsage(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			keys := &stubKeyStore{
-				getKeyByID: func(_ context.Context, id, gotTenantID string) (*model.Key, error) {
-					assert.Equal(t, keyID, id)
-					assert.Equal(t, tenantID, gotTenantID)
-					return tc.key, tc.getKeyErr
+				getKey: func(ctx context.Context, q store.GetKeyQuery) (store.GetKeyResult, error) {
+					assert.Equal(t, keyID, q.KeyID)
+					assert.Equal(t, tenantID, q.TenantID)
+					return store.GetKeyResult{Key: tc.key}, tc.getKeyErr
 				},
 			}
 

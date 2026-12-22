@@ -179,3 +179,15 @@ func validUpsertRequest(tenantID string) *keys.UpsertKeyRequest {
 		Labels:         map[string]string{"env": "test"},
 	}
 }
+
+func getKey(t *testing.T, s store.Key, keyID, tenantID string) (model.Key, error) {
+	t.Helper()
+	krs, err := s.GetKey(t.Context(), store.GetKeyQuery{
+		TenantID: tenantID,
+		KeyID:    keyID,
+	})
+	if err != nil {
+		return model.Key{}, err
+	}
+	return krs.Key, nil
+}

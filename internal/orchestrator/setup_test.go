@@ -620,12 +620,12 @@ func assertCommitAndRetryStage(t *testing.T, resp orbital.TaskResponse) {
 
 func assertKeyState(t *testing.T, s store.Key, k model.Key, wantProcessing model.KeyProcessingStatus, wantLifecycle model.KeyLifeCycleState) model.Key {
 	t.Helper()
-	key, err := s.GetKeyByID(t.Context(), k.ID, k.TenantID)
+	key, err := getKey(t, s, k.ID, k.TenantID)
 	require.NoError(t, err)
 	assert.Equal(t, k.Kind, key.Kind)
 	assert.Equal(t, wantProcessing, key.KeyProcessingState.Status)
 	assert.Equal(t, wantLifecycle, key.LifeCycleState)
-	return *key
+	return key
 }
 
 func assertKeyVersionCreated(t *testing.T, s store.KeyVersion, tenantID, keyID string) model.KeyVersion {
@@ -697,4 +697,16 @@ func newTestBinding(t *testing.T) spec.KeyBinding {
 		CryptorSpec: newTestCryptorSpec(),
 		VaultSpec:   newTestVaultSpec(),
 	}
+}
+
+func getKey(t *testing.T, s store.Key, keyID, tenantID string) (model.Key, error) {
+	t.Helper()
+	krs, err := s.GetKey(t.Context(), store.GetKeyQuery{
+		TenantID: tenantID,
+		KeyID:    keyID,
+	})
+	if err != nil {
+		return model.Key{}, err
+	}
+	return krs.Key, nil
 }

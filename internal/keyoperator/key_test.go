@@ -23,8 +23,7 @@ type stubKeyStore struct {
 	store.Key
 
 	createKey         func(ctx context.Context, key model.Key) error
-	getKeyByID        func(ctx context.Context, id, tenantID string) (*model.Key, error)
-	getKeyByName      func(ctx context.Context, q store.GetKeyQuery) (store.GetKeyResult, error)
+	getKey            func(ctx context.Context, q store.GetKeyQuery) (store.GetKeyResult, error)
 	updateKeyStates   func(ctx context.Context, q store.UpdateKeyStatesQuery) error
 	getDescendantKeys func(ctx context.Context, q store.GetDescendantKeysQuery) (store.GetDescendantKeysResult, error)
 }
@@ -33,12 +32,8 @@ func (s *stubKeyStore) CreateKey(ctx context.Context, key model.Key) error {
 	return s.createKey(ctx, key)
 }
 
-func (s *stubKeyStore) GetKeyByID(ctx context.Context, id, tenantID string) (*model.Key, error) {
-	return s.getKeyByID(ctx, id, tenantID)
-}
-
 func (s *stubKeyStore) GetKey(ctx context.Context, q store.GetKeyQuery) (store.GetKeyResult, error) {
-	return s.getKeyByName(ctx, q)
+	return s.getKey(ctx, q)
 }
 
 func (s *stubKeyStore) UpdateKeyStates(ctx context.Context, q store.UpdateKeyStatesQuery) error {
@@ -266,7 +261,7 @@ func TestUpsertKey(t *testing.T) {
 				createKey: func(_ context.Context, _ model.Key) error {
 					return tc.createErr
 				},
-				getKeyByName: func(_ context.Context, _ store.GetKeyQuery) (store.GetKeyResult, error) {
+				getKey: func(_ context.Context, _ store.GetKeyQuery) (store.GetKeyResult, error) {
 					if tc.getKeyErr != nil {
 						return store.GetKeyResult{}, tc.getKeyErr
 					}
@@ -361,7 +356,7 @@ func TestUpsertKey_CASUsesExistingProcessingStatus(t *testing.T) {
 				createKey: func(_ context.Context, _ model.Key) error {
 					return store.ErrKeyInsertConflict
 				},
-				getKeyByName: func(_ context.Context, _ store.GetKeyQuery) (store.GetKeyResult, error) {
+				getKey: func(_ context.Context, _ store.GetKeyQuery) (store.GetKeyResult, error) {
 					return store.GetKeyResult{Key: *existing}, nil
 				},
 				updateKeyStates: func(_ context.Context, q store.UpdateKeyStatesQuery) error {

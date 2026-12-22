@@ -361,3 +361,15 @@ func (s *spyJobGroupPreparer) PrepareJobGroup(_ context.Context, group orbital.J
 	s.groups = append(s.groups, group)
 	return group, s.err
 }
+
+func getKey(t *testing.T, s store.Key, keyID, tenantID string) (model.Key, error) {
+	t.Helper()
+	krs, err := s.GetKey(t.Context(), store.GetKeyQuery{
+		TenantID: tenantID,
+		KeyID:    keyID,
+	})
+	if err != nil {
+		return model.Key{}, err
+	}
+	return krs.Key, nil
+}

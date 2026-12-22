@@ -33,11 +33,11 @@ const (
 type keyStoreStub struct {
 	store.Key
 
-	getKeyByIDFn func(ctx context.Context, id, tenantID string) (*model.Key, error)
+	getKeyFn func(ctx context.Context, q store.GetKeyQuery) (store.GetKeyResult, error)
 }
 
-func (s *keyStoreStub) GetKeyByID(ctx context.Context, id, tenantID string) (*model.Key, error) {
-	return s.getKeyByIDFn(ctx, id, tenantID)
+func (s *keyStoreStub) GetKey(ctx context.Context, q store.GetKeyQuery) (store.GetKeyResult, error) {
+	return s.getKeyFn(ctx, q)
 }
 
 // keyVersionStoreStub implements store.KeyVersion with an overridable
@@ -91,22 +91,24 @@ func newTestEnvWithAlgorithm(t *testing.T, tenantID, keyID string, alg cryptor.K
 		keyID:     keyID,
 	}
 
-	rootKey := &model.Key{ID: env.rootKeyID, TenantID: tenantID, Kind: rootKind, LifeCycleState: model.KeyLifeCycleActive}
-	dekKey := &model.Key{ID: keyID, TenantID: tenantID, Kind: dekKind, LifeCycleState: model.KeyLifeCycleActive}
+	rootKey := model.Key{ID: env.rootKeyID, TenantID: tenantID, Kind: rootKind, LifeCycleState: model.KeyLifeCycleActive}
+	dekKey := model.Key{ID: keyID, TenantID: tenantID, Kind: dekKind, LifeCycleState: model.KeyLifeCycleActive}
 	rootParentVersion := 1
-	env.keys = &keyStoreStub{getKeyByIDFn: func(_ context.Context, id, tid string) (*model.Key, error) {
-		if tid != tenantID {
-			return nil, store.ErrKeyNotFound
-		}
-		switch id {
-		case rootKey.ID:
-			return rootKey, nil
-		case dekKey.ID:
-			return dekKey, nil
-		default:
-			return nil, store.ErrKeyNotFound
-		}
-	}}
+	env.keys = &keyStoreStub{
+		getKeyFn: func(ctx context.Context, q store.GetKeyQuery) (store.GetKeyResult, error) {
+			if q.TenantID != tenantID {
+				return store.GetKeyResult{}, store.ErrKeyNotFound
+			}
+			switch q.KeyID {
+			case rootKey.ID:
+				return store.GetKeyResult{Key: rootKey}, nil
+			case dekKey.ID:
+				return store.GetKeyResult{Key: dekKey}, nil
+			default:
+				return store.GetKeyResult{}, store.ErrKeyNotFound
+			}
+		},
+	}
 	env.kvs = &keyVersionStoreStub{listKeyVersionsFn: func(_ context.Context, q store.ListKeyVersionsQuery) (store.ListKeyVersionsResult, error) {
 		if q.TenantID != tenantID || q.KeyID != dekKey.ID || (q.Version != 0 && q.Version != 1) {
 			return store.ListKeyVersionsResult{}, nil

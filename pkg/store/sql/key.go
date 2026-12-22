@@ -64,17 +64,6 @@ func (ks *KeyStore) CreateKey(ctx context.Context, key model.Key) error {
 	return nil
 }
 
-func (ks *KeyStore) GetKeyByID(ctx context.Context, id, tenantID string) (*model.Key, error) {
-	stmt := `
-		SELECT id, tenant_id, kind, name, parent_id, managed_by, labels, life_cycle_state, processing_status, processing_job_id, created_at, updated_at
-		FROM keys
-		WHERE id = $1 AND tenant_id = $2
-	`
-	row := ks.db.QueryRowContext(ctx, stmt, id, tenantID)
-
-	return scanKey(row)
-}
-
 func (ks *KeyStore) GetKey(ctx context.Context, query store.GetKeyQuery) (store.GetKeyResult, error) {
 	err := query.Validate()
 	if err != nil {

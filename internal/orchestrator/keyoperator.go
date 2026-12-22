@@ -77,9 +77,12 @@ func (m *KeyOperator) LoadKey(ctx context.Context) *OrbitalOperatorError {
 	if kid == nil {
 		return OrbitalFail(fmt.Errorf("%w: key identifier is nil", ErrInternal))
 	}
-	key, err := m.cfg.Stores.Keys.GetKeyByID(ctx, kid.ID, kid.TenantID)
+	krs, err := m.cfg.Stores.Keys.GetKey(ctx, store.GetKeyQuery{
+		KeyID:    kid.ID,
+		TenantID: kid.TenantID,
+	})
 	if err == nil {
-		m.Key = key
+		m.Key = &krs.Key
 		return nil
 	}
 
@@ -340,10 +343,14 @@ func (m *KeyOperator) createNewVersion(ctx context.Context, version int) *Orbita
 	key := m.Key
 	var parentVersion *int
 	if key.ParentID != nil {
-		parent, err := m.cfg.Stores.Keys.GetKeyByID(ctx, *key.ParentID, key.TenantID)
+		krs, err := m.cfg.Stores.Keys.GetKey(ctx, store.GetKeyQuery{
+			KeyID:    *key.ParentID,
+			TenantID: key.TenantID,
+		})
 		if err != nil {
 			return OrbitalContinue(err)
 		}
+		parent := krs.Key
 		if parent.KeyProcessingState.Status == model.KeyProcessingRotating {
 			return OrbitalCommitAndRetryStage()
 		}
@@ -441,10 +448,14 @@ func (m *KeyOperator) resealBatch(ctx context.Context, query store.ListStaleKeyV
 // reconcileKeyVersionSealing plans a successor or publishes a previously committed plan.
 func (m *KeyOperator) reconcileKeyVersionSealing(ctx context.Context, stale model.KeyVersion) error {
 	stores := m.cfg.Stores
-	key, err := stores.Keys.GetKeyByID(ctx, stale.KeyID, stale.TenantID)
+	krs, err := stores.Keys.GetKey(ctx, store.GetKeyQuery{
+		KeyID:    stale.KeyID,
+		TenantID: stale.TenantID,
+	})
 	if err != nil {
 		return fmt.Errorf("load key: %w", err)
 	}
+	key := krs.Key
 
 	result, err := stores.KeyVersions.GetKeyVersion(ctx, store.GetKeyVersionQuery{
 		TenantID: stale.TenantID,
@@ -485,7 +496,7 @@ func (m *KeyOperator) reconcileKeyVersionSealing(ctx context.Context, stale mode
 	case model.KeyVersionUsable:
 		return nil // Another publisher finished this revision.
 	case model.KeyVersionResealing:
-		if err := m.resealKeyVersion(ctx, *key, stale, next); err != nil {
+		if err := m.resealKeyVersion(ctx, key, stale, next); err != nil {
 			return fmt.Errorf("reseal material: %w", err)
 		}
 		if err := markKeyVersionUsable(ctx, stores.KeyVersions, next, key.LifeCycleState); err != nil {

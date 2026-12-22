@@ -341,7 +341,7 @@ func TestValidateGetParentKeysQuery(t *testing.T) {
 	}
 }
 
-func TestValidateGetKeyByNameQuery(t *testing.T) {
+func TestValidateGetKeyQuery(t *testing.T) {
 	tts := []struct {
 		name   string
 		subj   store.GetKeyQuery
@@ -388,6 +388,15 @@ func TestValidateGetKeyByNameQuery(t *testing.T) {
 				TenantID: uuid.New().String(),
 				KeyID:    uuid.New().String(),
 				KeyName:  "",
+			},
+			expErr: nil,
+		},
+		{
+			name: "should succeed when both KeyID and KeyName are provided",
+			subj: store.GetKeyQuery{
+				TenantID: uuid.New().String(),
+				KeyID:    uuid.New().String(),
+				KeyName:  "my-key",
 			},
 			expErr: nil,
 		},

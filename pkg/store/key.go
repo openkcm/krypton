@@ -18,7 +18,6 @@ var (
 
 type Key interface {
 	CreateKey(ctx context.Context, key model.Key) error
-	GetKeyByID(ctx context.Context, id, tenantID string) (*model.Key, error)
 	GetKey(ctx context.Context, query GetKeyQuery) (GetKeyResult, error)
 	GetParentKeys(ctx context.Context, query GetParentKeysQuery) (GetParentKeysResult, error)
 	GetDescendantKeys(ctx context.Context, query GetDescendantKeysQuery) (GetDescendantKeysResult, error)
@@ -28,6 +27,9 @@ type Key interface {
 	UpdateKeyStates(ctx context.Context, query UpdateKeyStatesQuery) error
 }
 
+// GetKeyQuery identifies a key within a tenant.
+// Either KeyID or KeyName must be non-empty.
+// When both are set they are AND'd: the row must match both.
 type GetKeyQuery struct {
 	TenantID string
 	KeyID    string
@@ -125,11 +127,11 @@ func (q GetDescendantKeysQuery) Validate() error {
 	}
 	for _, filter := range q.Filters {
 		if filter.LifeCycleState != "" && !keylifecycle.IsKnown(filter.LifeCycleState) {
-			return fmt.Errorf("%w: invalid query: unknown lifecycle state %q", ErrInvalidQuery, filter.LifeCycleState)
+			return fmt.Errorf("invalid query: unknown lifecycle state %q: %w", filter.LifeCycleState, ErrInvalidQuery)
 		}
 		for _, status := range filter.Status {
 			if !model.IsKnownKeyStatus(status) {
-				return fmt.Errorf("%w: invalid query: unknown processing status %q", ErrInvalidQuery, status)
+				return fmt.Errorf("invalid query: unknown processing status %q: %w", status, ErrInvalidQuery)
 			}
 		}
 	}
@@ -138,7 +140,7 @@ func (q GetDescendantKeysQuery) Validate() error {
 
 func validateTenantAndKeyIdentifier(tenantID, keyID, keyName string) error {
 	if !isValidUUID(tenantID) {
-		return fmt.Errorf("%w: invalid query: TenantID must be a valid UUID, got %q", ErrInvalidQuery, tenantID)
+		return fmt.Errorf("invalid query: TenantID must be a valid UUID, got %q: %w", tenantID, ErrInvalidQuery)
 	}
 	err := validateKeyIdentifier(keyID, keyName)
 	if err != nil {
@@ -152,7 +154,7 @@ func validateKeyIdentifier(keyID, keyName string) error {
 		return fmt.Errorf("either key_id or key_name is required: %w", ErrInvalidQuery)
 	}
 	if keyID != "" && !isValidUUID(keyID) {
-		return fmt.Errorf("%w: invalid query: KeyID must be a valid UUID, got %q", ErrInvalidQuery, keyID)
+		return fmt.Errorf("invalid query: KeyID must be a valid UUID, got %q: %w", keyID, ErrInvalidQuery)
 	}
 	return nil
 }

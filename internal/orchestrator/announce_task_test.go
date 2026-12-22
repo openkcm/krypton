@@ -33,7 +33,7 @@ func TestTaskHandler_HappyPath_NonRootTarget(t *testing.T) {
 
 	assertKeyState(t, storesql.NewKeyStore(rootDB), key, model.KeyProcessingCompleted, model.KeyLifeCyclePreActivation)
 
-	agentKey, err := agent.keyStore.GetKeyByID(t.Context(), key.ID, key.TenantID)
+	agentKey, err := getKey(t, agent.keyStore, key.ID, key.TenantID)
 	require.NoError(t, err)
 	assert.Equal(t, model.KeyLifeCyclePreActivation, agentKey.LifeCycleState)
 }
@@ -51,7 +51,7 @@ func TestTaskHandler_HappyPath_RootTarget(t *testing.T) {
 	resp := runTask(t, handler, taskPayload(t, key))
 	assert.Equal(t, string(orbital.TaskStatusDone), resp.Status, "got %q: %s", resp.Status, resp.ErrorMessage)
 
-	got, err := storesql.NewKeyStore(rootDB).GetKeyByID(t.Context(), key.ID, key.TenantID)
+	got, err := getKey(t, storesql.NewKeyStore(rootDB), key.ID, key.TenantID)
 	require.NoError(t, err)
 	assert.Equal(t, model.KeyProcessingCompleted, got.KeyProcessingState.Status)
 }
@@ -72,7 +72,7 @@ func TestTaskHandler_RegistryMiss_TerminalFail(t *testing.T) {
 	assert.Equal(t, string(orbital.TaskStatusFailed), resp.Status)
 	assert.Contains(t, resp.ErrorMessage, `no connection registered for target "unknown-agent"`)
 
-	got, err := storesql.NewKeyStore(rootDB).GetKeyByID(t.Context(), key.ID, key.TenantID)
+	got, err := getKey(t, storesql.NewKeyStore(rootDB), key.ID, key.TenantID)
 	require.NoError(t, err)
 	assert.Equal(t, model.KeyProcessingFailed, got.KeyProcessingState.Status)
 }
@@ -92,7 +92,7 @@ func TestTaskHandler_TenantAutoUpsertedOnAgent_Success(t *testing.T) {
 	resp := runTask(t, handler, taskPayload(t, key))
 	assert.Equal(t, string(orbital.TaskStatusDone), resp.Status)
 
-	got, err := storesql.NewKeyStore(rootDB).GetKeyByID(t.Context(), key.ID, key.TenantID)
+	got, err := getKey(t, storesql.NewKeyStore(rootDB), key.ID, key.TenantID)
 	require.NoError(t, err)
 	assert.Equal(t, model.KeyProcessingCompleted, got.KeyProcessingState.Status)
 }
@@ -116,7 +116,7 @@ func TestTaskHandler_RPCTransient_AgentDown_Retries(t *testing.T) {
 	assert.Equal(t, string(orbital.TaskStatusProcessing), resp.Status)
 	assert.Positive(t, resp.ReconcileAfterSec)
 
-	got, err := storesql.NewKeyStore(rootDB).GetKeyByID(t.Context(), key.ID, key.TenantID)
+	got, err := getKey(t, storesql.NewKeyStore(rootDB), key.ID, key.TenantID)
 	require.NoError(t, err)
 	assert.Equal(t, model.KeyProcessingInProgress, got.KeyProcessingState.Status, "state must not advance on transient failure")
 }
@@ -172,7 +172,7 @@ func TestTaskHandler_TenantFetching_Error_Continue(t *testing.T) {
 	assert.Equal(t, string(orbital.TaskStatusProcessing), resp.Status, "got %q: %s", resp.Status, resp.ErrorMessage)
 	assert.Positive(t, resp.ReconcileAfterSec)
 
-	_, err := agent.keyStore.GetKeyByID(t.Context(), key.ID, key.TenantID)
+	_, err := getKey(t, agent.keyStore, key.ID, key.TenantID)
 	assert.ErrorIs(t, err, store.ErrKeyNotFound)
 }
 
@@ -200,12 +200,12 @@ func TestTaskHandler_TenantUpsert_ReturnTerminalUpsert_Fail(t *testing.T) {
 	resp := runTask(t, handler, taskPayload(t, key))
 	assert.Equal(t, string(orbital.TaskStatusFailed), resp.Status, "got %q: %s", resp.Status, resp.ErrorMessage)
 
-	got, err := storesql.NewKeyStore(rootDB).GetKeyByID(t.Context(), key.ID, key.TenantID)
+	got, err := getKey(t, storesql.NewKeyStore(rootDB), key.ID, key.TenantID)
 	require.NoError(t, err)
 	assert.Equal(t, model.KeyProcessingFailed, got.KeyProcessingState.Status)
 	assert.NotEqual(t, key.KeyProcessingState.Status, got.KeyProcessingState.Status)
 
-	_, err = agent.keyStore.GetKeyByID(t.Context(), key.ID, key.TenantID)
+	_, err = getKey(t, agent.keyStore, key.ID, key.TenantID)
 	assert.ErrorIs(t, err, store.ErrKeyNotFound)
 }
 
@@ -230,7 +230,7 @@ func TestTaskHandler_TenantUpsert_In_Agent(t *testing.T) {
 
 	assertKeyState(t, storesql.NewKeyStore(rootDB), key, model.KeyProcessingCompleted, model.KeyLifeCyclePreActivation)
 
-	agentKey, err := agent.keyStore.GetKeyByID(t.Context(), key.ID, key.TenantID)
+	agentKey, err := getKey(t, agent.keyStore, key.ID, key.TenantID)
 	require.NoError(t, err)
 	assert.Equal(t, model.KeyLifeCyclePreActivation, agentKey.LifeCycleState)
 
@@ -286,7 +286,7 @@ func TestTaskHandler_UpdateKeyState_Fail_ForEmptyState(t *testing.T) {
 	assert.Equal(t, model.KeyProcessingFailed, state.State())
 	assert.Equal(t, "internal error: state not set before updating key state", state.ErrorMessage())
 
-	gotKey, err := storesql.NewKeyStore(rootDB).GetKeyByID(t.Context(), key.ID, key.TenantID)
+	gotKey, err := getKey(t, storesql.NewKeyStore(rootDB), key.ID, key.TenantID)
 	require.NoError(t, err)
 	assert.Equal(t, model.KeyProcessingFailed, gotKey.KeyProcessingState.Status)
 }

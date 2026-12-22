@@ -27,15 +27,19 @@ func ValidateTenantID(tenantID string) store.TransactionFunc {
 // EnsureKey loads the key and evaluates cond. Returns [OrbitalFail] if not
 // found, [OrbitalContinue] on transient errors, or [OrbitalComplete] if cond
 // is false (skips remaining steps). A nil cond is treated as always-true.
-func EnsureKey(kid KeyIdentifier, cond func(key *model.Key) bool) store.TransactionFunc {
+func EnsureKey(kid KeyIdentifier, cond func(key model.Key) bool) store.TransactionFunc {
 	return func(ctx context.Context, stores store.Stores) error {
-		key, err := stores.Keys.GetKeyByID(ctx, kid.ID, kid.TenantID)
+		krs, err := stores.Keys.GetKey(ctx, store.GetKeyQuery{
+			KeyID:    kid.ID,
+			TenantID: kid.TenantID,
+		})
 		if err != nil {
 			if errors.Is(err, store.ErrKeyNotFound) {
 				return OrbitalFail(err)
 			}
 			return OrbitalContinue(err)
 		}
+		key := krs.Key
 
 		if cond != nil && !cond(key) {
 			return OrbitalComplete()

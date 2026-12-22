@@ -120,7 +120,7 @@ func TestUpsertKey(t *testing.T) {
 		_, err := setup.cli.UpsertKey(ctx, req)
 		require.NoError(t, err)
 
-		got, err := setup.keyStore.GetKeyByID(ctx, req.GetKeyId(), tenant.ID)
+		got, err := getKey(t, setup.keyStore, req.GetKeyId(), tenant.ID)
 		require.NoError(t, err)
 
 		assert.Equal(t, req.GetKeyId(), got.ID)
@@ -143,13 +143,13 @@ func TestUpsertKey(t *testing.T) {
 		_, err := setup.cli.UpsertKey(ctx, req)
 		require.NoError(t, err)
 
-		first, err := setup.keyStore.GetKeyByID(ctx, req.GetKeyId(), tenant.ID)
+		first, err := getKey(t, setup.keyStore, req.GetKeyId(), tenant.ID)
 		require.NoError(t, err)
 
 		_, err = setup.cli.UpsertKey(ctx, req)
 		require.NoError(t, err)
 
-		second, err := setup.keyStore.GetKeyByID(ctx, req.GetKeyId(), tenant.ID)
+		second, err := getKey(t, setup.keyStore, req.GetKeyId(), tenant.ID)
 		require.NoError(t, err)
 
 		assert.Equal(t, first.ID, second.ID)
