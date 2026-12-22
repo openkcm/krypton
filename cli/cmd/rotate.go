@@ -21,7 +21,7 @@ func rotateCmd() *cobra.Command {
 }
 
 func rotateKeyCmd() *cobra.Command {
-	var tenantID, keyID string
+	var tenantID, keyID, keyName string
 	var asJSON, isCascading bool
 
 	cmd := &cobra.Command{
@@ -45,11 +45,17 @@ func rotateKeyCmd() *cobra.Command {
 
 			client := keys.NewKeyServiceClient(conn)
 
-			resp, err := client.RotateKey(cmd.Context(), &keys.RotateKeyRequest{
+			req := &keys.RotateKeyRequest{
 				TenantId:  tenantID,
-				Id:        keyID,
 				Cascading: isCascading,
-			})
+			}
+			if keyID != "" {
+				req.Key = &keys.RotateKeyRequest_Id{Id: keyID}
+			} else {
+				req.Key = &keys.RotateKeyRequest_Name{Name: keyName}
+			}
+
+			resp, err := client.RotateKey(cmd.Context(), req)
 			if err != nil {
 				// The server reports NotFound both for unknown keys and for keys not eligible for rotation.
 				if status.Code(err) == codes.NotFound {
@@ -68,10 +74,12 @@ func rotateKeyCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&keyID, "key-id", "", "id of the key")
+	cmd.Flags().StringVar(&keyName, "name", "", "name of the key")
 	cmd.Flags().StringVar(&tenantID, "tenant-id", "", "id of the tenant")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "output in JSON format")
 	cmd.Flags().BoolVar(&isCascading, "cascading", false, "cascade rotation to all child keys (default: false)")
-	_ = cmd.MarkFlagRequired("key-id")
+	cmd.MarkFlagsMutuallyExclusive("key-id", "name")
+	cmd.MarkFlagsOneRequired("key-id", "name")
 
 	return cmd
 }

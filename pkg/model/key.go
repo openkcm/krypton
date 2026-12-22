@@ -74,8 +74,8 @@ type Key struct {
 	UpdatedAt          clock.UnixNano     `json:"updated_at"`
 }
 
-func (k *Key) IsSame(other *Key) bool {
-	if k == nil || other == nil {
+func (k Key) IsSame(other *Key) bool {
+	if other == nil {
 		return false
 	}
 	if !equalStringPtr(k.ParentID, other.ParentID) {

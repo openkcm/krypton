@@ -19,7 +19,7 @@ func activateCmd() *cobra.Command {
 }
 
 func activateKeyCmd() *cobra.Command {
-	var tenantID, keyID string
+	var tenantID, keyID, keyName string
 	var asJSON, isCascading bool
 
 	cmd := &cobra.Command{
@@ -43,11 +43,17 @@ func activateKeyCmd() *cobra.Command {
 
 			client := keys.NewKeyServiceClient(conn)
 
-			resp, err := client.ActivateKey(cmd.Context(), &keys.ActivateKeyRequest{
+			req := &keys.ActivateKeyRequest{
 				TenantId:  tenantID,
-				Id:        keyID,
 				Cascading: isCascading,
-			})
+			}
+			if keyID != "" {
+				req.Key = &keys.ActivateKeyRequest_Id{Id: keyID}
+			} else {
+				req.Key = &keys.ActivateKeyRequest_Name{Name: keyName}
+			}
+
+			resp, err := client.ActivateKey(cmd.Context(), req)
 			if err != nil {
 				return fmt.Errorf("failed to activate key: %w", err)
 			}
@@ -62,10 +68,12 @@ func activateKeyCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&keyID, "key-id", "", "id of the key")
+	cmd.Flags().StringVar(&keyName, "name", "", "name of the key")
 	cmd.Flags().StringVar(&tenantID, "tenant-id", "", "id of the tenant")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "output in JSON format")
 	cmd.Flags().BoolVar(&isCascading, "cascading", false, "cascade activation to all child keys (default: false)")
-	_ = cmd.MarkFlagRequired("key-id")
+	cmd.MarkFlagsMutuallyExclusive("key-id", "name")
+	cmd.MarkFlagsOneRequired("key-id", "name")
 
 	return cmd
 }

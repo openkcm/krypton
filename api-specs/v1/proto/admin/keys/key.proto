@@ -53,9 +53,12 @@ message AnnounceKeyResponse {
 }
 
 message ActivateKeyRequest {
-  string id = 1;
-  string tenant_id = 2;
-  bool cascading = 3;
+  string tenant_id = 1;
+  oneof key {
+    string id = 2;
+    string name = 3;
+  }
+  bool cascading = 4;
 }
 
 message ActivateKeyResponse {
@@ -63,9 +66,12 @@ message ActivateKeyResponse {
 }
 
 message DeactivateKeyRequest {
-  string id = 1;
-  string tenant_id = 2;
-  bool cascading = 3;
+  string tenant_id = 1;
+  oneof key {
+    string id = 2;
+    string name = 3;
+  }
+  bool cascading = 4;
 }
 
 message DeactivateKeyResponse {
@@ -73,9 +79,12 @@ message DeactivateKeyResponse {
 }
 
 message CompromiseKeyRequest {
-  string id = 1;
-  string tenant_id = 2;
-  bool cascading = 3;
+  string tenant_id = 1;
+  oneof key {
+    string id = 2;
+    string name = 3;
+  }
+  bool cascading = 4;
 }
 
 message CompromiseKeyResponse {
@@ -83,9 +92,12 @@ message CompromiseKeyResponse {
 }
 
 message DestroyKeyRequest {
-  string id = 1;
-  string tenant_id = 2;
-  bool cascading = 3;
+  string tenant_id = 1;
+  oneof key {
+    string id = 2;
+    string name = 3;
+  }
+  bool cascading = 4;
 }
 
 message DestroyKeyResponse {
@@ -93,9 +105,12 @@ message DestroyKeyResponse {
 }
 
 message RotateKeyRequest {
-  string id = 1;
-  string tenant_id = 2;
-  bool cascading = 3;
+  string tenant_id = 1;
+  oneof key {
+    string id = 2;
+    string name = 3;
+  }
+  bool cascading = 4;
 }
 
 message RotateKeyResponse {
@@ -103,9 +118,12 @@ message RotateKeyResponse {
 }
 
 message SuspendKeyRequest {
-  string id = 1;
-  string tenant_id = 2;
-  bool cascading = 3;
+  string tenant_id = 1;
+  oneof key {
+    string id = 2;
+    string name = 3;
+  }
+  bool cascading = 4;
 }
 
 message SuspendKeyResponse {

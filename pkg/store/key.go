@@ -19,7 +19,7 @@ var (
 type Key interface {
 	CreateKey(ctx context.Context, key model.Key) error
 	GetKeyByID(ctx context.Context, id, tenantID string) (*model.Key, error)
-	GetKeyByName(ctx context.Context, query GetKeyByNameQuery) (*model.Key, error)
+	GetKey(ctx context.Context, query GetKeyQuery) (GetKeyResult, error)
 	GetParentKeys(ctx context.Context, query GetParentKeysQuery) (GetParentKeysResult, error)
 	GetDescendantKeys(ctx context.Context, query GetDescendantKeysQuery) (GetDescendantKeysResult, error)
 	ListKeys(ctx context.Context, query ListKeysQuery) (ListKeysResult, error)
@@ -28,14 +28,20 @@ type Key interface {
 	UpdateKeyStates(ctx context.Context, query UpdateKeyStatesQuery) error
 }
 
-type GetKeyByNameQuery struct {
+type GetKeyQuery struct {
 	TenantID string
-	Name     string
+	KeyID    string
+	KeyName  string
+}
+
+type GetKeyResult struct {
+	Key model.Key
 }
 
 type GetParentKeysQuery struct {
-	KeyID    string
 	TenantID string
+	KeyID    string
+	KeyName  string
 }
 
 type GetParentKeysResult struct {
@@ -55,8 +61,9 @@ type KeyFilter struct {
 }
 
 type GetDescendantKeysQuery struct {
-	KeyID    string
 	TenantID string
+	KeyID    string
+	KeyName  string
 	Filters  []KeyFilter
 }
 
@@ -103,14 +110,19 @@ type UpdateKeyStatesQuery struct {
 	FromStatus []model.KeyProcessingStatus
 }
 
-func (q GetDescendantKeysQuery) Validate() error {
-	if !isValidUUID(q.KeyID) {
-		return fmt.Errorf("%w: invalid query: KeyID must be a valid UUID, got %q", ErrInvalidQuery, q.KeyID)
-	}
-	if !isValidUUID(q.TenantID) {
-		return fmt.Errorf("%w: invalid query: TenantID must be a valid UUID, got %q", ErrInvalidQuery, q.TenantID)
-	}
+func (q GetKeyQuery) Validate() error {
+	return validateTenantAndKeyIdentifier(q.TenantID, q.KeyID, q.KeyName)
+}
 
+func (q GetParentKeysQuery) Validate() error {
+	return validateTenantAndKeyIdentifier(q.TenantID, q.KeyID, q.KeyName)
+}
+
+func (q GetDescendantKeysQuery) Validate() error {
+	err := validateTenantAndKeyIdentifier(q.TenantID, q.KeyID, q.KeyName)
+	if err != nil {
+		return err
+	}
 	for _, filter := range q.Filters {
 		if filter.LifeCycleState != "" && !keylifecycle.IsKnown(filter.LifeCycleState) {
 			return fmt.Errorf("%w: invalid query: unknown lifecycle state %q", ErrInvalidQuery, filter.LifeCycleState)
@@ -124,7 +136,31 @@ func (q GetDescendantKeysQuery) Validate() error {
 	return nil
 }
 
+func validateTenantAndKeyIdentifier(tenantID, keyID, keyName string) error {
+	if !isValidUUID(tenantID) {
+		return fmt.Errorf("%w: invalid query: TenantID must be a valid UUID, got %q", ErrInvalidQuery, tenantID)
+	}
+	err := validateKeyIdentifier(keyID, keyName)
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
+func validateKeyIdentifier(keyID, keyName string) error {
+	if keyID == "" && keyName == "" {
+		return fmt.Errorf("either key_id or key_name is required: %w", ErrInvalidQuery)
+	}
+	if keyID != "" && !isValidUUID(keyID) {
+		return fmt.Errorf("%w: invalid query: KeyID must be a valid UUID, got %q", ErrInvalidQuery, keyID)
+	}
+	return nil
+}
+
 func isValidUUID(id string) bool {
+	if len(id) != 36 {
+		return false
+	}
 	_, err := uuid.Parse(id)
 	return err == nil
 }

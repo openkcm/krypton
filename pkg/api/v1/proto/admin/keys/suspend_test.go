@@ -43,23 +43,31 @@ func TestSuspendKey(t *testing.T) {
 		}{
 			{
 				name:  "invalid uuid tenant id",
-				input: &keypb.SuspendKeyRequest{TenantId: "invalid", Id: uuid.New().String()},
+				input: &keypb.SuspendKeyRequest{TenantId: "invalid", Key: &keypb.SuspendKeyRequest_Id{Id: uuid.New().String()}},
 			},
 			{
 				name:  "empty tenant id",
-				input: &keypb.SuspendKeyRequest{TenantId: "", Id: uuid.New().String()},
+				input: &keypb.SuspendKeyRequest{TenantId: "", Key: &keypb.SuspendKeyRequest_Id{Id: uuid.New().String()}},
 			},
 			{
 				name:  "invalid uuid key id",
-				input: &keypb.SuspendKeyRequest{TenantId: uuid.New().String(), Id: "invalid"},
+				input: &keypb.SuspendKeyRequest{TenantId: uuid.New().String(), Key: &keypb.SuspendKeyRequest_Id{Id: "invalid"}},
 			},
 			{
 				name:  "empty key id",
-				input: &keypb.SuspendKeyRequest{TenantId: uuid.New().String(), Id: ""},
+				input: &keypb.SuspendKeyRequest{TenantId: uuid.New().String(), Key: &keypb.SuspendKeyRequest_Id{Id: ""}},
 			},
 			{
 				name:  "both tenant id and key id are invalid",
-				input: &keypb.SuspendKeyRequest{TenantId: "not-a-uuid", Id: "also-not-a-uuid"},
+				input: &keypb.SuspendKeyRequest{TenantId: "not-a-uuid", Key: &keypb.SuspendKeyRequest_Id{Id: "also-not-a-uuid"}},
+			},
+			{
+				name:  "invalid tenant id with valid name",
+				input: &keypb.SuspendKeyRequest{TenantId: "invalid", Key: &keypb.SuspendKeyRequest_Name{Name: "my-key"}},
+			},
+			{
+				name:  "missing key identifier",
+				input: &keypb.SuspendKeyRequest{TenantId: uuid.New().String()},
 			},
 		}
 		for _, tt := range tts {
@@ -80,7 +88,7 @@ func TestSuspendKey(t *testing.T) {
 		// when
 		res, err := svc.SuspendKey(ctx, &keypb.SuspendKeyRequest{
 			TenantId: uuid.New().String(),
-			Id:       uuid.New().String(),
+			Key:      &keypb.SuspendKeyRequest_Id{Id: uuid.New().String()},
 		})
 
 		// then
@@ -97,7 +105,7 @@ func TestSuspendKey(t *testing.T) {
 		// when
 		res, err := svc.SuspendKey(ctx, &keypb.SuspendKeyRequest{
 			TenantId: tenant.ID,
-			Id:       uuid.New().String(),
+			Key:      &keypb.SuspendKeyRequest_Id{Id: uuid.New().String()},
 		})
 
 		// then
@@ -114,7 +122,7 @@ func TestSuspendKey(t *testing.T) {
 		// when
 		res, err := svc.SuspendKey(ctx, &keypb.SuspendKeyRequest{
 			TenantId:  tenant.ID,
-			Id:        uuid.New().String(),
+			Key:       &keypb.SuspendKeyRequest_Id{Id: uuid.New().String()},
 			Cascading: true,
 		})
 
@@ -176,7 +184,7 @@ func TestSuspendKey(t *testing.T) {
 				// when
 				res, err := svc.SuspendKey(ctx, &keypb.SuspendKeyRequest{
 					TenantId: tenant.ID,
-					Id:       key.ID,
+					Key:      &keypb.SuspendKeyRequest_Id{Id: key.ID},
 				})
 
 				// then
@@ -240,7 +248,7 @@ func TestSuspendKey(t *testing.T) {
 				// when
 				res, err := svc.SuspendKey(ctx, &keypb.SuspendKeyRequest{
 					TenantId: tenant.ID,
-					Id:       key.ID,
+					Key:      &keypb.SuspendKeyRequest_Id{Id: key.ID},
 				})
 
 				// then
@@ -284,7 +292,7 @@ func TestSuspendKey(t *testing.T) {
 		// when
 		res, err := svc.SuspendKey(ctx, &keypb.SuspendKeyRequest{
 			TenantId: tenant.ID,
-			Id:       key.ID,
+			Key:      &keypb.SuspendKeyRequest_Id{Id: key.ID},
 		})
 
 		// then
@@ -322,7 +330,7 @@ func TestSuspendKey(t *testing.T) {
 		// when
 		res, err := svc.SuspendKey(ctx, &keypb.SuspendKeyRequest{
 			TenantId: tenant.ID,
-			Id:       key.ID,
+			Key:      &keypb.SuspendKeyRequest_Id{Id: key.ID},
 		})
 
 		// then
@@ -348,7 +356,7 @@ func TestSuspendKey(t *testing.T) {
 		// when
 		res, err := svc.SuspendKey(ctx, &keypb.SuspendKeyRequest{
 			TenantId: tenant.ID,
-			Id:       key.ID,
+			Key:      &keypb.SuspendKeyRequest_Id{Id: key.ID},
 		})
 
 		// then
@@ -402,7 +410,7 @@ func TestSuspendKey(t *testing.T) {
 		// when
 		res, err := svc.SuspendKey(ctx, &keypb.SuspendKeyRequest{
 			TenantId:  tenant.ID,
-			Id:        root.ID,
+			Key:       &keypb.SuspendKeyRequest_Id{Id: root.ID},
 			Cascading: true,
 		})
 
@@ -465,7 +473,7 @@ func TestSuspendKey(t *testing.T) {
 		// when
 		res, err := svc.SuspendKey(ctx, &keypb.SuspendKeyRequest{
 			TenantId:  tenant.ID,
-			Id:        root.ID,
+			Key:       &keypb.SuspendKeyRequest_Id{Id: root.ID},
 			Cascading: true,
 		})
 
@@ -527,7 +535,7 @@ func TestSuspendKey(t *testing.T) {
 		// when
 		res, err := svc.SuspendKey(ctx, &keypb.SuspendKeyRequest{
 			TenantId:  tenant.ID,
-			Id:        k0.ID,
+			Key:       &keypb.SuspendKeyRequest_Id{Id: k0.ID},
 			Cascading: true,
 		})
 
@@ -578,6 +586,58 @@ func TestSuspendKey(t *testing.T) {
 		}
 	})
 
+	t.Run("should return error if key name is not found", func(t *testing.T) {
+		// given
+		tenant := createTenant(t, tenantStore)
+
+		// when
+		res, err := svc.SuspendKey(ctx, &keypb.SuspendKeyRequest{
+			TenantId: tenant.ID,
+			Key:      &keypb.SuspendKeyRequest_Name{Name: "non-existent-key-name"},
+		})
+
+		// then
+		require.Error(t, err)
+		assert.Nil(t, res)
+		assert.Equal(t, codes.NotFound, status.Code(err))
+		assertErrorDetails(t, proto.Code_ERROR_CODE_ABORT, err)
+	})
+
+	t.Run("should suspend key by name", func(t *testing.T) {
+		// given
+		spy := &spyJobGroupPreparer{}
+		svc := keypb.NewKeyService(
+			config.RootConfig{},
+			storesql.NewTransactor(db),
+			keyStore,
+			spy,
+			nil,
+		)
+
+		tenant := createTenant(t, tenantStore)
+		keyName := "suspend-by-name-" + uuid.New().String()
+		key := newNamedTestKey(t, keyStore, tenant.ID, keyName, "K0", nil, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
+
+		// when
+		res, err := svc.SuspendKey(ctx, &keypb.SuspendKeyRequest{
+			TenantId: tenant.ID,
+			Key:      &keypb.SuspendKeyRequest_Name{Name: keyName},
+		})
+
+		// then
+		require.NoError(t, err)
+		require.NotNil(t, res)
+		assert.NotEmpty(t, res.GetJobGroupId())
+
+		updatedKey, err := keyStore.GetKeyByID(ctx, key.ID, tenant.ID)
+		require.NoError(t, err)
+		assert.Equal(t, model.KeyLifeCycleSuspended, updatedKey.LifeCycleState)
+		assert.Equal(t, model.KeyProcessingPending, updatedKey.KeyProcessingState.Status)
+
+		require.Len(t, spy.groups, 1)
+		assertJobDataContainsKeys(t, spy.groups[0].Jobs[0].Data, key.ID)
+	})
+
 	t.Run("should suspend key and create job group", func(t *testing.T) {
 		// given
 		spy := &spyJobGroupPreparer{}
@@ -596,7 +656,7 @@ func TestSuspendKey(t *testing.T) {
 		// when
 		res, err := svc.SuspendKey(ctx, &keypb.SuspendKeyRequest{
 			TenantId: tenant.ID,
-			Id:       key.ID,
+			Key:      &keypb.SuspendKeyRequest_Id{Id: key.ID},
 		})
 
 		// then
@@ -650,7 +710,7 @@ func TestSuspendKey(t *testing.T) {
 
 		res, err := svc.SuspendKey(ctx, &keypb.SuspendKeyRequest{
 			TenantId:  tenant.ID,
-			Id:        k0.ID,
+			Key:       &keypb.SuspendKeyRequest_Id{Id: k0.ID},
 			Cascading: true,
 		})
 

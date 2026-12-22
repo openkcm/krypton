@@ -52,23 +52,31 @@ func TestRotateKey(t *testing.T) {
 		}{
 			{
 				name:  "invalid uuid tenant id",
-				input: &keypb.RotateKeyRequest{TenantId: "invalid", Id: uuid.New().String()},
+				input: &keypb.RotateKeyRequest{TenantId: "invalid", Key: &keypb.RotateKeyRequest_Id{Id: uuid.New().String()}},
 			},
 			{
 				name:  "empty tenant id",
-				input: &keypb.RotateKeyRequest{TenantId: "", Id: uuid.New().String()},
+				input: &keypb.RotateKeyRequest{TenantId: "", Key: &keypb.RotateKeyRequest_Id{Id: uuid.New().String()}},
 			},
 			{
 				name:  "invalid uuid key id",
-				input: &keypb.RotateKeyRequest{TenantId: uuid.New().String(), Id: "invalid"},
+				input: &keypb.RotateKeyRequest{TenantId: uuid.New().String(), Key: &keypb.RotateKeyRequest_Id{Id: "invalid"}},
 			},
 			{
 				name:  "empty key id",
-				input: &keypb.RotateKeyRequest{TenantId: uuid.New().String(), Id: ""},
+				input: &keypb.RotateKeyRequest{TenantId: uuid.New().String(), Key: &keypb.RotateKeyRequest_Id{Id: ""}},
 			},
 			{
 				name:  "both tenant id and key id are invalid",
-				input: &keypb.RotateKeyRequest{TenantId: "not-a-uuid", Id: "also-not-a-uuid"},
+				input: &keypb.RotateKeyRequest{TenantId: "not-a-uuid", Key: &keypb.RotateKeyRequest_Id{Id: "also-not-a-uuid"}},
+			},
+			{
+				name:  "invalid tenant id with valid name",
+				input: &keypb.RotateKeyRequest{TenantId: "invalid", Key: &keypb.RotateKeyRequest_Name{Name: "my-key"}},
+			},
+			{
+				name:  "missing key identifier",
+				input: &keypb.RotateKeyRequest{TenantId: uuid.New().String()},
 			},
 		}
 		for _, tt := range tts {
@@ -89,7 +97,7 @@ func TestRotateKey(t *testing.T) {
 		// when
 		res, err := svc.RotateKey(ctx, &keypb.RotateKeyRequest{
 			TenantId: uuid.New().String(),
-			Id:       uuid.New().String(),
+			Key:      &keypb.RotateKeyRequest_Id{Id: uuid.New().String()},
 		})
 
 		// then
@@ -107,7 +115,7 @@ func TestRotateKey(t *testing.T) {
 			// when
 			res, err := svc.RotateKey(ctx, &keypb.RotateKeyRequest{
 				TenantId:  tenant.ID,
-				Id:        uuid.New().String(),
+				Key:       &keypb.RotateKeyRequest_Id{Id: uuid.New().String()},
 				Cascading: cascading,
 			})
 
@@ -132,7 +140,7 @@ func TestRotateKey(t *testing.T) {
 				// when
 				res, err := svc.RotateKey(ctx, &keypb.RotateKeyRequest{
 					TenantId:  tenant.ID,
-					Id:        root.ID,
+					Key:       &keypb.RotateKeyRequest_Id{Id: root.ID},
 					Cascading: cascading,
 				})
 
@@ -154,7 +162,7 @@ func TestRotateKey(t *testing.T) {
 		key := newTestKey(t, keyStore, tenant.ID, "unknown", &root.ID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
 
 		// when
-		res, err := svc.RotateKey(ctx, &keypb.RotateKeyRequest{TenantId: tenant.ID, Id: key.ID})
+		res, err := svc.RotateKey(ctx, &keypb.RotateKeyRequest{TenantId: tenant.ID, Key: &keypb.RotateKeyRequest_Id{Id: key.ID}})
 
 		// then
 		require.Error(t, err)
@@ -188,7 +196,7 @@ func TestRotateKey(t *testing.T) {
 					}
 
 					// when
-					res, err := svc.RotateKey(ctx, &keypb.RotateKeyRequest{TenantId: tenant.ID, Id: key.ID})
+					res, err := svc.RotateKey(ctx, &keypb.RotateKeyRequest{TenantId: tenant.ID, Key: &keypb.RotateKeyRequest_Id{Id: key.ID}})
 
 					// then
 					require.Error(t, err)
@@ -228,7 +236,7 @@ func TestRotateKey(t *testing.T) {
 					// when
 					res, err := svc.RotateKey(ctx, &keypb.RotateKeyRequest{
 						TenantId:  tenant.ID,
-						Id:        key.ID,
+						Key:       &keypb.RotateKeyRequest_Id{Id: key.ID},
 						Cascading: cascading,
 					})
 
@@ -265,7 +273,7 @@ func TestRotateKey(t *testing.T) {
 				key := newTestKeyWithMaterial(t, keyStore, kvStore, tenant.ID, "K2", &parent.ID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
 
 				// when
-				res, err := svc.RotateKey(ctx, &keypb.RotateKeyRequest{TenantId: tenant.ID, Id: key.ID})
+				res, err := svc.RotateKey(ctx, &keypb.RotateKeyRequest{TenantId: tenant.ID, Key: &keypb.RotateKeyRequest_Id{Id: key.ID}})
 
 				// then
 				require.Error(t, err)
@@ -283,7 +291,7 @@ func TestRotateKey(t *testing.T) {
 				key := newTestKeyWithMaterial(t, keyStore, kvStore, tenant.ID, "K2", &parent.ID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
 
 				// when
-				res, err := svc.RotateKey(ctx, &keypb.RotateKeyRequest{TenantId: tenant.ID, Id: key.ID})
+				res, err := svc.RotateKey(ctx, &keypb.RotateKeyRequest{TenantId: tenant.ID, Key: &keypb.RotateKeyRequest_Id{Id: key.ID}})
 
 				// then
 				require.Error(t, err)
@@ -293,6 +301,23 @@ func TestRotateKey(t *testing.T) {
 				assertKeyUnchanged(t, keyStore, key)
 			})
 		}
+	})
+
+	t.Run("should return error if key name is not found", func(t *testing.T) {
+		// given
+		tenant := createTenant(t, tenantStore)
+
+		// when
+		res, err := svc.RotateKey(ctx, &keypb.RotateKeyRequest{
+			TenantId: tenant.ID,
+			Key:      &keypb.RotateKeyRequest_Name{Name: "non-existent-key-name"},
+		})
+
+		// then
+		require.Error(t, err)
+		assert.Nil(t, res)
+		assert.Equal(t, codes.NotFound, status.Code(err))
+		assertErrorDetails(t, proto.Code_ERROR_CODE_ABORT, err)
 	})
 
 	t.Run("should rotate key and create job group", func(t *testing.T) {
@@ -307,7 +332,7 @@ func TestRotateKey(t *testing.T) {
 				child := newTestKeyWithMaterial(t, keyStore, kvStore, tenant.ID, "K2", &key.ID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
 
 				// when
-				res, err := svc.RotateKey(ctx, &keypb.RotateKeyRequest{TenantId: tenant.ID, Id: key.ID})
+				res, err := svc.RotateKey(ctx, &keypb.RotateKeyRequest{TenantId: tenant.ID, Key: &keypb.RotateKeyRequest_Id{Id: key.ID}})
 
 				// then
 				require.NoError(t, err)
@@ -354,7 +379,7 @@ func TestRotateKey(t *testing.T) {
 		// when
 		res, err := svc.RotateKey(ctx, &keypb.RotateKeyRequest{
 			TenantId:  tenant.ID,
-			Id:        key.ID,
+			Key:       &keypb.RotateKeyRequest_Id{Id: key.ID},
 			Cascading: true,
 		})
 
@@ -387,7 +412,7 @@ func TestRotateKey(t *testing.T) {
 		tenant := createTenant(t, tenantStore)
 		root := newActiveRoot(t, tenant.ID)
 		key := newTestKeyWithMaterial(t, keyStore, kvStore, tenant.ID, "K1", &root.ID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
-		req := &keypb.RotateKeyRequest{TenantId: tenant.ID, Id: key.ID}
+		req := &keypb.RotateKeyRequest{TenantId: tenant.ID, Key: &keypb.RotateKeyRequest_Id{Id: key.ID}}
 		_, err := svc.RotateKey(ctx, req)
 		require.NoError(t, err)
 
@@ -414,7 +439,7 @@ func TestRotateKey(t *testing.T) {
 		key := newTestKeyWithMaterial(t, keyStore, kvStore, tenant.ID, "K1", &root.ID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
 
 		// when
-		res, err := svc.RotateKey(ctx, &keypb.RotateKeyRequest{TenantId: tenant.ID, Id: key.ID})
+		res, err := svc.RotateKey(ctx, &keypb.RotateKeyRequest{TenantId: tenant.ID, Key: &keypb.RotateKeyRequest_Id{Id: key.ID}})
 
 		// then
 		require.Error(t, err)
@@ -438,7 +463,7 @@ func TestRotateKey(t *testing.T) {
 		key := newTestKeyWithMaterial(t, keyStore, kvStore, tenant.ID, "K1", &root.ID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
 
 		// when
-		res, err := svc.RotateKey(ctx, &keypb.RotateKeyRequest{TenantId: tenant.ID, Id: key.ID})
+		res, err := svc.RotateKey(ctx, &keypb.RotateKeyRequest{TenantId: tenant.ID, Key: &keypb.RotateKeyRequest_Id{Id: key.ID}})
 
 		// then
 		require.Error(t, err)

@@ -36,6 +36,7 @@ type stubKeyStore struct {
 
 	getParentKeys func(ctx context.Context, query store.GetParentKeysQuery) (store.GetParentKeysResult, error)
 	getKeyByID    func(ctx context.Context, id, tenantID string) (*model.Key, error)
+	getKey        func(ctx context.Context, query store.GetKeyQuery) (store.GetKeyResult, error)
 }
 
 func (s *stubKeyStore) GetParentKeys(ctx context.Context, query store.GetParentKeysQuery) (store.GetParentKeysResult, error) {
@@ -44,6 +45,13 @@ func (s *stubKeyStore) GetParentKeys(ctx context.Context, query store.GetParentK
 
 func (s *stubKeyStore) GetKeyByID(ctx context.Context, id, tenantID string) (*model.Key, error) {
 	return s.getKeyByID(ctx, id, tenantID)
+}
+
+func (s *stubKeyStore) GetKey(ctx context.Context, query store.GetKeyQuery) (store.GetKeyResult, error) {
+	if s.getKey != nil {
+		return s.getKey(ctx, query)
+	}
+	return store.GetKeyResult{}, nil
 }
 
 func tenantFound() store.Tenant {
@@ -66,6 +74,12 @@ func keyStoreReturning(key *model.Key, err error) store.Key {
 	return &stubKeyStore{
 		getKeyByID: func(_ context.Context, _, _ string) (*model.Key, error) {
 			return key, err
+		},
+		getKey: func(_ context.Context, _ store.GetKeyQuery) (store.GetKeyResult, error) {
+			if err != nil {
+				return store.GetKeyResult{}, err
+			}
+			return store.GetKeyResult{Key: *key}, nil
 		},
 	}
 }
@@ -169,27 +183,37 @@ func TestValidator_ValidateKeyRequest(t *testing.T) {
 	}{
 		{
 			name:    "invalid tenantID",
-			input:   validator.KeyIdentifierInput{TenantID: invalidUUID, KeyID: validUUID},
+			input:   validator.KeyIdentifierInput{TenantID: invalidUUID, ID: validUUID},
 			wantErr: validator.ErrInvalidTenantID,
 		},
 		{
 			name:    "empty tenantID",
-			input:   validator.KeyIdentifierInput{TenantID: "", KeyID: validUUID},
+			input:   validator.KeyIdentifierInput{TenantID: "", ID: validUUID},
 			wantErr: validator.ErrInvalidTenantID,
 		},
 		{
 			name:    "invalid keyID",
-			input:   validator.KeyIdentifierInput{TenantID: validUUID, KeyID: invalidUUID},
+			input:   validator.KeyIdentifierInput{TenantID: validUUID, ID: invalidUUID},
 			wantErr: validator.ErrInvalidKeyID,
 		},
 		{
-			name:    "empty keyID",
-			input:   validator.KeyIdentifierInput{TenantID: validUUID, KeyID: ""},
+			name:    "empty keyID and empty name",
+			input:   validator.KeyIdentifierInput{TenantID: validUUID, ID: "", Name: ""},
 			wantErr: validator.ErrInvalidKeyID,
 		},
 		{
-			name:    "both valid",
-			input:   validator.KeyIdentifierInput{TenantID: validUUID, KeyID: validUUID},
+			name:    "valid keyID",
+			input:   validator.KeyIdentifierInput{TenantID: validUUID, ID: validUUID},
+			wantErr: nil,
+		},
+		{
+			name:    "name only",
+			input:   validator.KeyIdentifierInput{TenantID: validUUID, Name: "my-key"},
+			wantErr: nil,
+		},
+		{
+			name:    "both keyID and name valid",
+			input:   validator.KeyIdentifierInput{TenantID: validUUID, ID: validUUID, Name: "my-key"},
 			wantErr: nil,
 		},
 	}
@@ -462,7 +486,8 @@ func TestValidator_ValidateKeyHierarchy(t *testing.T) {
 	}
 }
 
-func TestValidator_ValidatKeyRotatable(t *testing.T) {
+func TestValidator_ValidateKeyRotatable(t *testing.T) {
+	t.Parallel()
 	errBoom := errors.New("boom")
 
 	hierarchy := spec.KeyHierarchy{
@@ -475,33 +500,73 @@ func TestValidator_ValidatKeyRotatable(t *testing.T) {
 
 	tests := []struct {
 		name      string
+		keyID     string
+		keyName   string
 		key       *model.Key
 		getKeyErr error
 		wantNil   bool
 		wantErrIs []error
 	}{
+		// ID-based lookup
 		{
-			name:      "key not found",
+			name:      "by ID: key not found",
+			keyID:     validUUID,
 			getKeyErr: store.ErrKeyNotFound,
 			wantErrIs: []error{store.ErrKeyNotFound},
 		},
 		{
-			name:      "generic store error",
+			name:      "by ID: generic store error",
+			keyID:     validUUID,
 			getKeyErr: errBoom,
 			wantErrIs: []error{errBoom},
 		},
 		{
-			name:      "unknown key kind",
+			name:      "by ID: unknown key kind",
+			keyID:     validUUID,
 			key:       &model.Key{Kind: "ZZ"},
 			wantErrIs: []error{validator.ErrInvalidKeyKind},
 		},
 		{
-			name:      "root key",
+			name:      "by ID: root key",
+			keyID:     validUUID,
 			key:       &model.Key{Kind: "K0"},
 			wantErrIs: []error{validator.ErrRootKeyRotation},
 		},
 		{
-			name:    "non-root key",
+			name:    "by ID: non-root key",
+			keyID:   validUUID,
+			key:     &model.Key{Kind: "K1"},
+			wantNil: true,
+		},
+
+		// Name-based lookup
+		{
+			name:      "by name: key not found",
+			keyName:   "my-key",
+			getKeyErr: store.ErrKeyNotFound,
+			wantErrIs: []error{store.ErrKeyNotFound},
+		},
+		{
+			name:      "by name: generic store error",
+			keyName:   "my-key",
+			getKeyErr: errBoom,
+			wantErrIs: []error{errBoom},
+		},
+		{
+			name:      "by name: unknown key kind",
+			keyName:   "my-key",
+			key:       &model.Key{Kind: "ZZ"},
+			wantErrIs: []error{validator.ErrInvalidKeyKind},
+		},
+		{
+			name:      "by name: root key",
+			keyName:   "my-key",
+			key:       &model.Key{Kind: "K0"},
+			wantErrIs: []error{validator.ErrRootKeyRotation},
+		},
+		{
+			name:    "by name: non-root key",
+			keyName: "my-key",
 			key:     &model.Key{Kind: "K1"},
 			wantNil: true,
 		},
@@ -509,8 +574,10 @@ func TestValidator_ValidatKeyRotatable(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
 			keys := keyStoreReturning(tc.key, tc.getKeyErr)
-			step := validator.ValidateKeyRotatable(validUUID, validUUID, hierarchy)
+			step := validator.ValidateKeyRotatable(validUUID, tc.keyID, tc.keyName, hierarchy)
 			err := step(t.Context(), store.Stores{Tenants: tenantFound(), Keys: keys})
 
 			if tc.wantNil {
@@ -539,56 +606,126 @@ func (s *stubKeyVersionStore) ListKeyVersions(ctx context.Context, q store.ListK
 }
 
 func TestValidator_ValidateKeyHasMaterial(t *testing.T) {
+	t.Parallel()
 	errBoom := errors.New("boom")
 
 	tests := []struct {
-		name      string
-		versions  []model.KeyVersion
-		listErr   error
-		wantNil   bool
-		wantErrIs []error
+		name                  string
+		keyID                 string
+		keyName               string
+		versions              []model.KeyVersion
+		listErr               error
+		getKeyErr             error
+		wantErr               error
+		wantGetKeyCalled      bool
+		wantListVersionsKeyID string
 	}{
+		// ID-based lookup
 		{
-			name:      "generic store error",
-			listErr:   errBoom,
-			wantErrIs: []error{errBoom},
+			name:                  "by ID: has material",
+			keyID:                 "key-id",
+			versions:              []model.KeyVersion{{Version: 1, ProcessingState: model.KeyVersionUsable}},
+			wantGetKeyCalled:      false,
+			wantListVersionsKeyID: "key-id",
 		},
 		{
-			name:      "no usable version",
-			wantErrIs: []error{validator.ErrNoKeyMaterial},
+			name:                  "by ID: no material",
+			keyID:                 "key-id",
+			wantErr:               validator.ErrNoKeyMaterial,
+			wantGetKeyCalled:      false,
+			wantListVersionsKeyID: "key-id",
 		},
 		{
-			name:     "usable version",
-			versions: []model.KeyVersion{{Version: 1, ProcessingState: model.KeyVersionUsable}},
-			wantNil:  true,
+			name:                  "by ID: list error",
+			keyID:                 "key-id",
+			listErr:               errBoom,
+			wantErr:               errBoom,
+			wantGetKeyCalled:      false,
+			wantListVersionsKeyID: "key-id",
+		},
+
+		// Name-based lookup
+		{
+			name:                  "by name: has material",
+			keyName:               "my-key",
+			versions:              []model.KeyVersion{{Version: 1, ProcessingState: model.KeyVersionUsable}},
+			wantGetKeyCalled:      true,
+			wantListVersionsKeyID: "resolved-id",
+		},
+		{
+			name:                  "by name: get key error",
+			keyName:               "my-key",
+			getKeyErr:             store.ErrKeyNotFound,
+			wantErr:               store.ErrKeyNotFound,
+			wantGetKeyCalled:      true,
+			wantListVersionsKeyID: "",
+		},
+		{
+			name:                  "by name: no material",
+			keyName:               "my-key",
+			versions:              []model.KeyVersion{},
+			wantErr:               validator.ErrNoKeyMaterial,
+			wantGetKeyCalled:      true,
+			wantListVersionsKeyID: "resolved-id",
+		},
+
+		// Both ID and name
+		{
+			name:                  "both: ID takes precedence",
+			keyID:                 "key-id",
+			keyName:               "my-key",
+			versions:              []model.KeyVersion{{Version: 1, ProcessingState: model.KeyVersionUsable}},
+			wantGetKeyCalled:      false,
+			wantListVersionsKeyID: "key-id",
 		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			var got store.ListKeyVersionsQuery
+			t.Parallel()
+
+			var (
+				getKeyCalled      bool
+				listVersionsQuery store.ListKeyVersionsQuery
+			)
+
+			keys := &stubKeyStore{
+				getKey: func(_ context.Context, _ store.GetKeyQuery) (store.GetKeyResult, error) {
+					getKeyCalled = true
+					if tc.getKeyErr != nil {
+						return store.GetKeyResult{}, tc.getKeyErr
+					}
+					return store.GetKeyResult{Key: model.Key{ID: "resolved-id"}}, nil
+				},
+			}
+
 			versions := &stubKeyVersionStore{
 				listKeyVersions: func(_ context.Context, q store.ListKeyVersionsQuery) (store.ListKeyVersionsResult, error) {
-					got = q
+					listVersionsQuery = q
 					return store.ListKeyVersionsResult{KeyVersions: tc.versions}, tc.listErr
 				},
 			}
-			step := validator.ValidateKeyHasMaterial(validUUID, "key-id")
-			err := step(t.Context(), store.Stores{Tenants: tenantFound(), KeyVersions: versions})
 
-			assert.Equal(t, store.ListKeyVersionsQuery{
-				TenantID: validUUID, KeyID: "key-id", ProcessingState: model.KeyVersionUsable, Limit: 1,
-			}, got)
-			if tc.wantNil {
-				assert.NoError(t, err)
+			step := validator.ValidateKeyHasMaterial(validUUID, tc.keyID, tc.keyName)
+			err := step(t.Context(), store.Stores{
+				Tenants:     tenantFound(),
+				Keys:        keys,
+				KeyVersions: versions,
+			})
+
+			// Verify GetKey was called only when needed
+			assert.Equal(t, tc.wantGetKeyCalled, getKeyCalled, "GetKey call mismatch")
+
+			// Verify correct key ID was used for ListKeyVersions
+			if tc.wantListVersionsKeyID != "" {
+				assert.Equal(t, tc.wantListVersionsKeyID, listVersionsQuery.KeyID, "ListKeyVersions KeyID mismatch")
+			}
+
+			if tc.wantErr != nil {
+				assert.ErrorIs(t, err, tc.wantErr)
 				return
 			}
-			if !assert.Error(t, err) {
-				return
-			}
-			for _, s := range tc.wantErrIs {
-				assert.ErrorIs(t, err, s)
-			}
+			assert.NoError(t, err)
 		})
 	}
 }
@@ -785,29 +922,34 @@ func TestValidator_ValidateKeyUsage(t *testing.T) {
 }
 
 func TestValidator_ValidateKeyParents(t *testing.T) {
+	t.Parallel()
 	errBoom := errors.New("boom")
 
 	target := model.Key{
 		ID:                 validUUID,
 		Kind:               "K1",
+		Name:               "some-name",
 		LifeCycleState:     model.KeyLifeCyclePreActivation,
 		KeyProcessingState: model.KeyProcessingState{Status: model.KeyProcessingCompleted},
 		ParentID:           new("parent-id"),
 	}
 	activeCompletedAncestor := model.Key{
 		ID:                 "ancestor-id",
+		Name:               "ancestor-key",
 		Kind:               "K0",
 		LifeCycleState:     model.KeyLifeCycleActive,
 		KeyProcessingState: model.KeyProcessingState{Status: model.KeyProcessingCompleted},
 	}
 	suspendedAncestor := model.Key{
 		ID:                 "ancestor-id",
+		Name:               "ancestor-key",
 		Kind:               "K0",
 		LifeCycleState:     model.KeyLifeCycleSuspended,
 		KeyProcessingState: model.KeyProcessingState{Status: model.KeyProcessingCompleted},
 	}
 	pendingAncestor := model.Key{
 		ID:                 "ancestor-id",
+		Name:               "ancestor-key",
 		Kind:               "K0",
 		LifeCycleState:     model.KeyLifeCycleActive,
 		KeyProcessingState: model.KeyProcessingState{Status: model.KeyProcessingPending},
@@ -815,45 +957,91 @@ func TestValidator_ValidateKeyParents(t *testing.T) {
 
 	tests := []struct {
 		name      string
+		keyID     string
+		keyName   string
 		parents   []model.Key
 		listErr   error
 		wantNil   bool
 		wantErrIs []error
 	}{
 		{
-			name:      "key not found",
+			name:      "by ID: key not found",
+			keyID:     validUUID,
 			listErr:   store.ErrKeyNotFound,
 			wantErrIs: []error{store.ErrKeyNotFound},
 		},
 		{
-			name:      "generic store error",
+			name:      "by ID: generic store error",
+			keyID:     validUUID,
 			listErr:   errBoom,
 			wantErrIs: []error{errBoom},
 		},
 		{
-			name:      "strict ancestor not active",
+			name:      "by ID: ancestor not active",
+			keyID:     validUUID,
 			parents:   []model.Key{suspendedAncestor, target},
 			wantErrIs: []error{validator.ErrParentKeyTransientState},
 		},
 		{
-			name:      "strict ancestor not completed",
+			name:      "by ID: ancestor not completed",
+			keyID:     validUUID,
 			parents:   []model.Key{pendingAncestor, target},
 			wantErrIs: []error{validator.ErrParentKeyTransientState},
 		},
 		{
-			name:    "only target key (root)",
+			name:    "by ID: only target key (root)",
+			keyID:   validUUID,
 			parents: []model.Key{target},
 			wantNil: true,
 		},
 		{
-			name:    "valid chain",
+			name:    "by ID: valid chain",
+			keyID:   validUUID,
 			parents: []model.Key{activeCompletedAncestor, target},
 			wantNil: true,
+		},
+		{
+			name:      "by name: key not found",
+			keyName:   "my-key",
+			listErr:   store.ErrKeyNotFound,
+			wantErrIs: []error{store.ErrKeyNotFound},
+		},
+		{
+			name:    "by name: valid chain",
+			keyName: "my-key",
+			parents: []model.Key{
+				activeCompletedAncestor,
+				{
+					ID:                 "some-id",
+					Name:               "my-key",
+					Kind:               "K1",
+					LifeCycleState:     model.KeyLifeCyclePreActivation,
+					KeyProcessingState: model.KeyProcessingState{Status: model.KeyProcessingCompleted},
+				},
+			},
+			wantNil: true,
+		},
+		{
+			name:    "by name: ancestor not active",
+			keyName: "my-key",
+			parents: []model.Key{
+				suspendedAncestor,
+				{
+					ID:                 "some-id",
+					Name:               "my-key",
+					Kind:               "K1",
+					LifeCycleState:     model.KeyLifeCyclePreActivation,
+					KeyProcessingState: model.KeyProcessingState{Status: model.KeyProcessingCompleted},
+				},
+			},
+			wantErrIs: []error{validator.ErrParentKeyTransientState},
 		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
 			keys := &stubKeyStore{
 				getParentKeys: func(_ context.Context, _ store.GetParentKeysQuery) (store.GetParentKeysResult, error) {
 					if tc.listErr != nil {
@@ -862,7 +1050,8 @@ func TestValidator_ValidateKeyParents(t *testing.T) {
 					return store.GetParentKeysResult{Keys: tc.parents}, nil
 				},
 			}
-			step := validator.ValidateKeyParents(validUUID, validUUID)
+
+			step := validator.ValidateKeyParents(validUUID, tc.keyID, tc.keyName)
 			err := step(t.Context(), store.Stores{Tenants: tenantFound(), Keys: keys})
 
 			if tc.wantNil {

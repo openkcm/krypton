@@ -894,7 +894,7 @@ func TestRotate_Heal(t *testing.T) {
 			_, err := orchestrator.ApplyKeyAction(t.Context(), store.Stores{Keys: env.rootKs}, &stubPreparer{},
 				orchestrator.ApplyKeyActionRequest{
 					TenantID: parent.TenantID, KeyID: parent.ID, KeyFilters: rotateFilters,
-					HandlerConfig: rotate, Cascading: true,
+					HandlerConfig: rotate, IsCascading: true,
 				})
 			require.NoError(t, err)
 			assertKeyState(t, env.rootKs, child, model.KeyProcessingRotating, model.KeyLifeCycleActive)

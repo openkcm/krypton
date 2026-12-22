@@ -32,6 +32,8 @@ type KeyService struct {
 	config     config.RootConfig
 }
 
+var ErrKeyNotResolved = errors.New("key not resolved")
+
 func NewKeyService(cfg config.RootConfig, transactor store.Transactor, keyStore store.Key, preparer keyoperator.JobGroupPreparer, manager *keyprocessor.Manager) *KeyService {
 	return &KeyService{
 		transactor: transactor,
@@ -75,9 +77,10 @@ func (s *KeyService) AnnounceKey(ctx context.Context, req *AnnounceKeyRequest) (
 func (s *KeyService) ActivateKey(ctx context.Context, req *ActivateKeyRequest) (*ActivateKeyResponse, error) {
 	tenantID := req.GetTenantId()
 	keyID := req.GetId()
+	keyName := req.GetName()
 
 	if err := validator.ValidateKeyRequest(validator.KeyIdentifierInput{
-		TenantID: tenantID, KeyID: keyID,
+		TenantID: tenantID, ID: keyID, Name: keyName,
 	}); err != nil {
 		return nil, proto.ErrDetailsWithCode(
 			status.New(codes.InvalidArgument, err.Error()),
@@ -88,11 +91,12 @@ func (s *KeyService) ActivateKey(ctx context.Context, req *ActivateKeyRequest) (
 	var group orbital.JobGroup
 	err := store.ChainTransaction(ctx, s.transactor,
 		validator.ValidateTenant(tenantID),
-		validator.ValidateKeyParents(tenantID, keyID),
+		validator.ValidateKeyParents(tenantID, keyID, keyName),
 		func(ctx context.Context, stores store.Stores) error {
 			grp, err := orchestrator.ApplyKeyAction(ctx, stores, s.preparer, orchestrator.ApplyKeyActionRequest{
 				TenantID:      tenantID,
 				KeyID:         keyID,
+				KeyName:       keyName,
 				HandlerConfig: orchestrator.ActivateHandlerConfig(),
 				KeyFilters: []orchestrator.KeyFilter{
 					{
@@ -115,8 +119,8 @@ func (s *KeyService) ActivateKey(ctx context.Context, req *ActivateKeyRequest) (
 						},
 					},
 				},
-				Cascading:      req.GetCascading(),
-				JobGroupLabels: jobGroupLabels(tenantID, keyID, req.GetCascading()),
+				IsCascading:      req.GetCascading(),
+				JobGroupLabelsFn: jobGroupLabelsFn,
 			})
 			if err != nil {
 				return err
@@ -135,9 +139,10 @@ func (s *KeyService) ActivateKey(ctx context.Context, req *ActivateKeyRequest) (
 func (s *KeyService) DeactivateKey(ctx context.Context, req *DeactivateKeyRequest) (*DeactivateKeyResponse, error) {
 	tenantID := req.GetTenantId()
 	keyID := req.GetId()
+	keyName := req.GetName()
 
 	if err := validator.ValidateKeyRequest(validator.KeyIdentifierInput{
-		TenantID: tenantID, KeyID: keyID,
+		TenantID: tenantID, ID: keyID, Name: keyName,
 	}); err != nil {
 		return nil, proto.ErrDetailsWithCode(
 			status.New(codes.InvalidArgument, err.Error()),
@@ -152,6 +157,7 @@ func (s *KeyService) DeactivateKey(ctx context.Context, req *DeactivateKeyReques
 			grp, err := orchestrator.ApplyKeyAction(ctx, stores, s.preparer, orchestrator.ApplyKeyActionRequest{
 				TenantID:      tenantID,
 				KeyID:         keyID,
+				KeyName:       keyName,
 				HandlerConfig: orchestrator.DeactivateHandlerConfig(),
 				KeyFilters: []orchestrator.KeyFilter{
 					{
@@ -172,9 +178,9 @@ func (s *KeyService) DeactivateKey(ctx context.Context, req *DeactivateKeyReques
 						Status:         model.AllProcessingStates(),
 					},
 				},
-				Cascading:      req.GetCascading(),
-				BottomUp:       true,
-				JobGroupLabels: jobGroupLabels(tenantID, keyID, req.GetCascading()),
+				IsCascading:      req.GetCascading(),
+				BottomUp:         true,
+				JobGroupLabelsFn: jobGroupLabelsFn,
 			})
 			if err != nil {
 				return err
@@ -193,9 +199,10 @@ func (s *KeyService) DeactivateKey(ctx context.Context, req *DeactivateKeyReques
 func (s *KeyService) SuspendKey(ctx context.Context, req *SuspendKeyRequest) (*SuspendKeyResponse, error) {
 	tenantID := req.GetTenantId()
 	keyID := req.GetId()
+	keyName := req.GetName()
 
 	if err := validator.ValidateKeyRequest(validator.KeyIdentifierInput{
-		TenantID: tenantID, KeyID: keyID,
+		TenantID: tenantID, ID: keyID, Name: keyName,
 	}); err != nil {
 		return nil, proto.ErrDetailsWithCode(
 			status.New(codes.InvalidArgument, err.Error()),
@@ -210,6 +217,7 @@ func (s *KeyService) SuspendKey(ctx context.Context, req *SuspendKeyRequest) (*S
 			grp, err := orchestrator.ApplyKeyAction(ctx, stores, s.preparer, orchestrator.ApplyKeyActionRequest{
 				TenantID:      tenantID,
 				KeyID:         keyID,
+				KeyName:       keyName,
 				HandlerConfig: orchestrator.SuspendHandlerConfig(),
 				KeyFilters: []orchestrator.KeyFilter{
 					{
@@ -226,9 +234,9 @@ func (s *KeyService) SuspendKey(ctx context.Context, req *SuspendKeyRequest) (*S
 						},
 					},
 				},
-				Cascading:      req.GetCascading(),
-				JobGroupLabels: jobGroupLabels(tenantID, keyID, req.GetCascading()),
-				BottomUp:       true,
+				IsCascading:      req.GetCascading(),
+				JobGroupLabelsFn: jobGroupLabelsFn,
+				BottomUp:         true,
 			})
 			if err != nil {
 				return err
@@ -247,9 +255,10 @@ func (s *KeyService) SuspendKey(ctx context.Context, req *SuspendKeyRequest) (*S
 func (s *KeyService) CompromiseKey(ctx context.Context, req *CompromiseKeyRequest) (*CompromiseKeyResponse, error) {
 	tenantID := req.GetTenantId()
 	keyID := req.GetId()
+	keyName := req.GetName()
 
 	if err := validator.ValidateKeyRequest(validator.KeyIdentifierInput{
-		TenantID: tenantID, KeyID: keyID,
+		TenantID: tenantID, ID: keyID, Name: keyName,
 	}); err != nil {
 		return nil, proto.ErrDetailsWithCode(
 			status.New(codes.InvalidArgument, err.Error()),
@@ -264,6 +273,7 @@ func (s *KeyService) CompromiseKey(ctx context.Context, req *CompromiseKeyReques
 			grp, err := orchestrator.ApplyKeyAction(ctx, stores, s.preparer, orchestrator.ApplyKeyActionRequest{
 				TenantID:      tenantID,
 				KeyID:         keyID,
+				KeyName:       keyName,
 				HandlerConfig: orchestrator.CompromiseHandlerConfig(),
 				KeyFilters: []orchestrator.KeyFilter{
 					{
@@ -294,9 +304,9 @@ func (s *KeyService) CompromiseKey(ctx context.Context, req *CompromiseKeyReques
 						Status:         model.AllProcessingStates(),
 					},
 				},
-				Cascading:      req.GetCascading(),
-				JobGroupLabels: jobGroupLabels(tenantID, keyID, req.GetCascading()),
-				BottomUp:       true,
+				IsCascading:      req.GetCascading(),
+				JobGroupLabelsFn: jobGroupLabelsFn,
+				BottomUp:         true,
 			})
 			if err != nil {
 				return err
@@ -314,9 +324,10 @@ func (s *KeyService) CompromiseKey(ctx context.Context, req *CompromiseKeyReques
 func (s *KeyService) DestroyKey(ctx context.Context, req *DestroyKeyRequest) (*DestroyKeyResponse, error) {
 	tenantID := req.GetTenantId()
 	keyID := req.GetId()
+	keyName := req.GetName()
 
 	if err := validator.ValidateKeyRequest(validator.KeyIdentifierInput{
-		TenantID: tenantID, KeyID: keyID,
+		TenantID: tenantID, ID: keyID, Name: keyName,
 	}); err != nil {
 		return nil, proto.ErrDetailsWithCode(
 			status.New(codes.InvalidArgument, err.Error()),
@@ -331,6 +342,7 @@ func (s *KeyService) DestroyKey(ctx context.Context, req *DestroyKeyRequest) (*D
 			grp, err := orchestrator.ApplyKeyAction(ctx, stores, s.preparer, orchestrator.ApplyKeyActionRequest{
 				TenantID:      tenantID,
 				KeyID:         keyID,
+				KeyName:       keyName,
 				HandlerConfig: orchestrator.DestroyHandlerConfig(),
 				KeyFilters: []orchestrator.KeyFilter{
 					{
@@ -361,9 +373,9 @@ func (s *KeyService) DestroyKey(ctx context.Context, req *DestroyKeyRequest) (*D
 						},
 					},
 				},
-				Cascading:      req.GetCascading(),
-				JobGroupLabels: jobGroupLabels(tenantID, keyID, req.GetCascading()),
-				BottomUp:       true,
+				IsCascading:      req.GetCascading(),
+				JobGroupLabelsFn: jobGroupLabelsFn,
+				BottomUp:         true,
 			})
 			if err != nil {
 				return err
@@ -381,9 +393,10 @@ func (s *KeyService) DestroyKey(ctx context.Context, req *DestroyKeyRequest) (*D
 func (s *KeyService) RotateKey(ctx context.Context, req *RotateKeyRequest) (*RotateKeyResponse, error) {
 	tenantID := req.GetTenantId()
 	keyID := req.GetId()
+	keyName := req.GetName()
 
 	if err := validator.ValidateKeyRequest(validator.KeyIdentifierInput{
-		TenantID: tenantID, KeyID: keyID,
+		TenantID: tenantID, ID: keyID, Name: keyName,
 	}); err != nil {
 		return nil, proto.ErrDetailsWithCode(
 			status.New(codes.InvalidArgument, err.Error()),
@@ -394,13 +407,14 @@ func (s *KeyService) RotateKey(ctx context.Context, req *RotateKeyRequest) (*Rot
 	var group orbital.JobGroup
 	err := store.ChainTransaction(ctx, s.transactor,
 		validator.ValidateTenant(tenantID),
-		validator.ValidateKeyParents(tenantID, keyID),
-		validator.ValidateKeyRotatable(tenantID, keyID, s.config.Hierarchy),
-		validator.ValidateKeyHasMaterial(tenantID, keyID),
+		validator.ValidateKeyParents(tenantID, keyID, keyName),
+		validator.ValidateKeyRotatable(tenantID, keyID, keyName, s.config.Hierarchy),
+		validator.ValidateKeyHasMaterial(tenantID, keyID, keyName),
 		func(ctx context.Context, stores store.Stores) error {
 			grp, err := orchestrator.ApplyKeyAction(ctx, stores, s.preparer, orchestrator.ApplyKeyActionRequest{
 				TenantID:      tenantID,
 				KeyID:         keyID,
+				KeyName:       keyName,
 				HandlerConfig: orchestrator.RotateHandlerConfig(),
 				KeyFilters: []orchestrator.KeyFilter{
 					{
@@ -411,8 +425,8 @@ func (s *KeyService) RotateKey(ctx context.Context, req *RotateKeyRequest) (*Rot
 						},
 					},
 				},
-				Cascading:      req.GetCascading(),
-				JobGroupLabels: jobGroupLabels(tenantID, keyID, req.GetCascading()),
+				IsCascading:      req.GetCascading(),
+				JobGroupLabelsFn: jobGroupLabelsFn,
 			})
 			if err != nil {
 				return err
@@ -569,10 +583,10 @@ func mappedOrInternal(err error) error {
 	)
 }
 
-func jobGroupLabels(tenantID, keyID string, isCascading bool) orbital.Labels {
+func jobGroupLabelsFn(k model.Key, isCascading bool) orbital.Labels {
 	return orbital.Labels{
 		actions.LabelKeyTargetType: actions.TargetType_TARGET_TYPE_KEY.String(),
-		actions.LabelKeyTargetID:   tenantID + ":" + keyID,
+		actions.LabelKeyTargetID:   k.TenantID + ":" + k.ID,
 		actions.LabelKeyCascading:  strconv.FormatBool(isCascading),
 	}
 }

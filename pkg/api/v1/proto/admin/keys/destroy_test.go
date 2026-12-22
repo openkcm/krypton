@@ -43,23 +43,31 @@ func TestDestroy(t *testing.T) {
 		}{
 			{
 				name:  "invalid uuid tenant id",
-				input: &keypb.DestroyKeyRequest{TenantId: "invalid", Id: uuid.New().String()},
+				input: &keypb.DestroyKeyRequest{TenantId: "invalid", Key: &keypb.DestroyKeyRequest_Id{Id: uuid.New().String()}},
 			},
 			{
 				name:  "empty tenant id",
-				input: &keypb.DestroyKeyRequest{TenantId: "", Id: uuid.New().String()},
+				input: &keypb.DestroyKeyRequest{TenantId: "", Key: &keypb.DestroyKeyRequest_Id{Id: uuid.New().String()}},
 			},
 			{
 				name:  "invalid uuid key id",
-				input: &keypb.DestroyKeyRequest{TenantId: uuid.New().String(), Id: "invalid"},
+				input: &keypb.DestroyKeyRequest{TenantId: uuid.New().String(), Key: &keypb.DestroyKeyRequest_Id{Id: "invalid"}},
 			},
 			{
 				name:  "empty key id",
-				input: &keypb.DestroyKeyRequest{TenantId: uuid.New().String(), Id: ""},
+				input: &keypb.DestroyKeyRequest{TenantId: uuid.New().String(), Key: &keypb.DestroyKeyRequest_Id{Id: ""}},
 			},
 			{
 				name:  "both tenant id and key id are invalid",
-				input: &keypb.DestroyKeyRequest{TenantId: "not-a-uuid", Id: "also-not-a-uuid"},
+				input: &keypb.DestroyKeyRequest{TenantId: "not-a-uuid", Key: &keypb.DestroyKeyRequest_Id{Id: "also-not-a-uuid"}},
+			},
+			{
+				name:  "invalid tenant id with valid name",
+				input: &keypb.DestroyKeyRequest{TenantId: "invalid", Key: &keypb.DestroyKeyRequest_Name{Name: "my-key"}},
+			},
+			{
+				name:  "missing key identifier",
+				input: &keypb.DestroyKeyRequest{TenantId: uuid.New().String()},
 			},
 		}
 		for _, tt := range tts {
@@ -80,7 +88,7 @@ func TestDestroy(t *testing.T) {
 		// when
 		res, err := svc.DestroyKey(ctx, &keypb.DestroyKeyRequest{
 			TenantId: uuid.New().String(),
-			Id:       uuid.New().String(),
+			Key:      &keypb.DestroyKeyRequest_Id{Id: uuid.New().String()},
 		})
 
 		// then
@@ -97,7 +105,7 @@ func TestDestroy(t *testing.T) {
 		// when
 		res, err := svc.DestroyKey(ctx, &keypb.DestroyKeyRequest{
 			TenantId: tenant.ID,
-			Id:       uuid.New().String(),
+			Key:      &keypb.DestroyKeyRequest_Id{Id: uuid.New().String()},
 		})
 
 		// then
@@ -114,7 +122,7 @@ func TestDestroy(t *testing.T) {
 		// when
 		res, err := svc.DestroyKey(ctx, &keypb.DestroyKeyRequest{
 			TenantId:  tenant.ID,
-			Id:        uuid.New().String(),
+			Key:       &keypb.DestroyKeyRequest_Id{Id: uuid.New().String()},
 			Cascading: true,
 		})
 
@@ -173,7 +181,7 @@ func TestDestroy(t *testing.T) {
 				// when
 				res, err := svc.DestroyKey(ctx, &keypb.DestroyKeyRequest{
 					TenantId: tenant.ID,
-					Id:       key.ID,
+					Key:      &keypb.DestroyKeyRequest_Id{Id: key.ID},
 				})
 
 				// then
@@ -183,6 +191,58 @@ func TestDestroy(t *testing.T) {
 				assertErrorDetails(t, proto.Code_ERROR_CODE_ABORT, err)
 			})
 		}
+	})
+
+	t.Run("should return error if key name is not found", func(t *testing.T) {
+		// given
+		tenant := createTenant(t, tenantStore)
+
+		// when
+		res, err := svc.DestroyKey(ctx, &keypb.DestroyKeyRequest{
+			TenantId: tenant.ID,
+			Key:      &keypb.DestroyKeyRequest_Name{Name: "non-existent-key-name"},
+		})
+
+		// then
+		require.Error(t, err)
+		assert.Nil(t, res)
+		assert.Equal(t, codes.NotFound, status.Code(err))
+		assertErrorDetails(t, proto.Code_ERROR_CODE_ABORT, err)
+	})
+
+	t.Run("should destroy key by name", func(t *testing.T) {
+		// given
+		spy := &spyJobGroupPreparer{}
+		svc := keypb.NewKeyService(
+			config.RootConfig{},
+			storesql.NewTransactor(db),
+			keyStore,
+			spy,
+			nil,
+		)
+
+		tenant := createTenant(t, tenantStore)
+		keyName := "destroy-by-name-" + uuid.New().String()
+		key := newNamedTestKey(t, keyStore, tenant.ID, keyName, "K0", nil, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
+
+		// when
+		res, err := svc.DestroyKey(ctx, &keypb.DestroyKeyRequest{
+			TenantId: tenant.ID,
+			Key:      &keypb.DestroyKeyRequest_Name{Name: keyName},
+		})
+
+		// then
+		require.NoError(t, err)
+		require.NotNil(t, res)
+		assert.NotEmpty(t, res.GetJobGroupId())
+
+		updatedKey, err := keyStore.GetKeyByID(ctx, key.ID, tenant.ID)
+		require.NoError(t, err)
+		assert.Equal(t, model.KeyLifeCycleDestroyed, updatedKey.LifeCycleState)
+		assert.Equal(t, model.KeyProcessingPending, updatedKey.KeyProcessingState.Status)
+
+		require.Len(t, spy.groups, 1)
+		assertJobDataContainsKeys(t, spy.groups[0].Jobs[0].Data, key.ID)
 	})
 
 	t.Run("should destroy key and create job group", func(t *testing.T) {
@@ -292,7 +352,7 @@ func TestDestroy(t *testing.T) {
 				// when
 				res, err := svc.DestroyKey(ctx, &keypb.DestroyKeyRequest{
 					TenantId: tenant.ID,
-					Id:       key.ID,
+					Key:      &keypb.DestroyKeyRequest_Id{Id: key.ID},
 				})
 
 				// then
@@ -348,7 +408,7 @@ func TestDestroy(t *testing.T) {
 		// when
 		res, err := svc.DestroyKey(ctx, &keypb.DestroyKeyRequest{
 			TenantId: tenant.ID,
-			Id:       key.ID,
+			Key:      &keypb.DestroyKeyRequest_Id{Id: key.ID},
 		})
 
 		// then
@@ -384,7 +444,7 @@ func TestDestroy(t *testing.T) {
 		// when
 		res, err := svc.DestroyKey(ctx, &keypb.DestroyKeyRequest{
 			TenantId: tenant.ID,
-			Id:       key.ID,
+			Key:      &keypb.DestroyKeyRequest_Id{Id: key.ID},
 		})
 
 		// then
@@ -410,7 +470,7 @@ func TestDestroy(t *testing.T) {
 		// when
 		res, err := svc.DestroyKey(ctx, &keypb.DestroyKeyRequest{
 			TenantId: tenant.ID,
-			Id:       key.ID,
+			Key:      &keypb.DestroyKeyRequest_Id{Id: key.ID},
 		})
 
 		// then
@@ -464,7 +524,7 @@ func TestDestroy(t *testing.T) {
 		// when
 		res, err := svc.DestroyKey(ctx, &keypb.DestroyKeyRequest{
 			TenantId:  tenant.ID,
-			Id:        root.ID,
+			Key:       &keypb.DestroyKeyRequest_Id{Id: root.ID},
 			Cascading: true,
 		})
 
@@ -525,7 +585,7 @@ func TestDestroy(t *testing.T) {
 		// when
 		res, err := svc.DestroyKey(ctx, &keypb.DestroyKeyRequest{
 			TenantId:  tenant.ID,
-			Id:        root.ID,
+			Key:       &keypb.DestroyKeyRequest_Id{Id: root.ID},
 			Cascading: true,
 		})
 
@@ -587,7 +647,7 @@ func TestDestroy(t *testing.T) {
 		// when
 		res, err := svc.DestroyKey(ctx, &keypb.DestroyKeyRequest{
 			TenantId:  tenant.ID,
-			Id:        k0.ID,
+			Key:       &keypb.DestroyKeyRequest_Id{Id: k0.ID},
 			Cascading: true,
 		})
 
@@ -667,7 +727,7 @@ func TestDestroy(t *testing.T) {
 
 		res, err := svc.DestroyKey(ctx, &keypb.DestroyKeyRequest{
 			TenantId:  tenant.ID,
-			Id:        k0.ID,
+			Key:       &keypb.DestroyKeyRequest_Id{Id: k0.ID},
 			Cascading: true,
 		})
 
@@ -736,7 +796,7 @@ func TestDestroy(t *testing.T) {
 
 		res, err := svc.DestroyKey(ctx, &keypb.DestroyKeyRequest{
 			TenantId:  tenant.ID,
-			Id:        k0.ID,
+			Key:       &keypb.DestroyKeyRequest_Id{Id: k0.ID},
 			Cascading: true,
 		})
 
@@ -806,7 +866,7 @@ func TestDestroy(t *testing.T) {
 		// when
 		res, err := svc.DestroyKey(ctx, &keypb.DestroyKeyRequest{
 			TenantId:  tenant.ID,
-			Id:        root.ID,
+			Key:       &keypb.DestroyKeyRequest_Id{Id: root.ID},
 			Cascading: true,
 		})
 
@@ -867,7 +927,7 @@ func TestDestroy(t *testing.T) {
 		// when
 		res, err := svc.DestroyKey(ctx, &keypb.DestroyKeyRequest{
 			TenantId: tenant.ID,
-			Id:       root.ID,
+			Key:      &keypb.DestroyKeyRequest_Id{Id: root.ID},
 			// Cascading is false (default)
 		})
 
@@ -928,7 +988,7 @@ func TestDestroy(t *testing.T) {
 		// when
 		res, err := svc.DestroyKey(ctx, &keypb.DestroyKeyRequest{
 			TenantId:  tenant.ID,
-			Id:        k0.ID,
+			Key:       &keypb.DestroyKeyRequest_Id{Id: k0.ID},
 			Cascading: true,
 		})
 

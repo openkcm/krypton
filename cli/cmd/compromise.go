@@ -19,7 +19,7 @@ func compromiseCmd() *cobra.Command {
 }
 
 func compromiseKeyCmd() *cobra.Command {
-	var tenantID, keyID string
+	var tenantID, keyID, keyName string
 	var asJSON, isCascading bool
 
 	cmd := &cobra.Command{
@@ -43,11 +43,17 @@ func compromiseKeyCmd() *cobra.Command {
 
 			client := keys.NewKeyServiceClient(conn)
 
-			resp, err := client.CompromiseKey(cmd.Context(), &keys.CompromiseKeyRequest{
+			req := &keys.CompromiseKeyRequest{
 				TenantId:  tenantID,
-				Id:        keyID,
 				Cascading: isCascading,
-			})
+			}
+			if keyID != "" {
+				req.Key = &keys.CompromiseKeyRequest_Id{Id: keyID}
+			} else {
+				req.Key = &keys.CompromiseKeyRequest_Name{Name: keyName}
+			}
+
+			resp, err := client.CompromiseKey(cmd.Context(), req)
 			if err != nil {
 				return fmt.Errorf("failed to compromise key: %w", err)
 			}
@@ -62,10 +68,12 @@ func compromiseKeyCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&keyID, "key-id", "", "id of the key")
+	cmd.Flags().StringVar(&keyName, "name", "", "name of the key")
 	cmd.Flags().StringVar(&tenantID, "tenant-id", "", "id of the tenant")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "output in JSON format")
 	cmd.Flags().BoolVar(&isCascading, "cascading", false, "cascade compromising to all child keys (default: false)")
-	_ = cmd.MarkFlagRequired("key-id")
+	cmd.MarkFlagsMutuallyExclusive("key-id", "name")
+	cmd.MarkFlagsOneRequired("key-id", "name")
 
 	return cmd
 }

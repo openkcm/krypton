@@ -585,7 +585,7 @@ func TestDestroyKey_RegionLevel(t *testing.T) {
 
 		// destroying again should fail
 		_, err := kCli.DestroyKey(t.Context(), &keys.DestroyKeyRequest{
-			Id:        k1rootID,
+			Key:       &keys.DestroyKeyRequest_Id{Id: k1rootID},
 			TenantId:  tenantID,
 			Cascading: false,
 		})
@@ -601,7 +601,7 @@ func TestDestroyKey_RegionLevel(t *testing.T) {
 
 		// destroying an unknown key should fail
 		_, err := kCli.DestroyKey(t.Context(), &keys.DestroyKeyRequest{
-			Id:        uuid.New().String(),
+			Key:       &keys.DestroyKeyRequest_Id{Id: uuid.New().String()},
 			TenantId:  tenantID,
 			Cascading: false,
 		})
@@ -621,11 +621,63 @@ func TestDestroyKey_RegionLevel(t *testing.T) {
 
 		// destroying with unknown tenant should fail
 		_, err := kCli.DestroyKey(t.Context(), &keys.DestroyKeyRequest{
-			Id:        k1rootID,
+			Key:       &keys.DestroyKeyRequest_Id{Id: k1rootID},
 			TenantId:  uuid.New().String(),
 			Cascading: false,
 		})
 		assert.Error(t, err, "expected error when destroying with unknown tenantID")
+	})
+
+	t.Run("should fail without key identifier via cli", func(t *testing.T) {
+		t.Parallel()
+		out := runCliExpectError(t, homeDir, "destroy", "key", "--tenant-id", tenantID, "--server", "localhost:"+rootsrv.listener.port)
+		assert.Contains(t, out, "at least one of the flags in the group [key-id name] is required")
+	})
+
+	t.Run("should fail with both key-id and name via cli", func(t *testing.T) {
+		t.Parallel()
+		out := runCliExpectError(t, homeDir, "destroy", "key", "--tenant-id", tenantID, "--key-id", uuid.New().String(), "--name", "some-name", "--server", "localhost:"+rootsrv.listener.port)
+		assert.Contains(t, out, "if any flags in the group [key-id name] are set none of the others can be")
+	})
+
+	t.Run("should destroy key by name via gRPC", func(t *testing.T) {
+		t.Parallel()
+		k1Name := keyName(regionRoot)
+		k1ID := announceKey(t, kCli, &keys.AnnounceKeyRequest{
+			TenantId: tenantID,
+			Kind:     "K1",
+			Name:     k1Name,
+			ParentId: k0rootID,
+		})
+		assertKeyStateAndStatus(t, kCli, tenantID, k1ID, model.KeyLifeCyclePreActivation, model.KeyProcessingCompleted)
+
+		jobID := activateKey(t, kCli, tenantID, k1ID, false)
+		isJobFinished(t, aCli, jobID)
+		assertKeyStateAndStatus(t, kCli, tenantID, k1ID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
+
+		jobID = destroyKeyByName(t, kCli, tenantID, k1Name, false)
+		isJobFinished(t, aCli, jobID)
+		assertKeyStateAndStatus(t, kCli, tenantID, k1ID, model.KeyLifeCycleDestroyed, model.KeyProcessingCompleted)
+	})
+
+	t.Run("should destroy key by name via cli", func(t *testing.T) {
+		t.Parallel()
+		k1Name := keyName(regionRoot)
+		k1ID := announceKey(t, kCli, &keys.AnnounceKeyRequest{
+			TenantId: tenantID,
+			Kind:     "K1",
+			Name:     k1Name,
+			ParentId: k0rootID,
+		})
+		assertKeyStateAndStatus(t, kCli, tenantID, k1ID, model.KeyLifeCyclePreActivation, model.KeyProcessingCompleted)
+
+		jobID := activateKey(t, kCli, tenantID, k1ID, false)
+		isJobFinished(t, aCli, jobID)
+		assertKeyStateAndStatus(t, kCli, tenantID, k1ID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
+
+		jobID = destroyKeyByNameCli(t, homeDir, rootsrv.listener.port, tenantID, k1Name, false)
+		isJobFinished(t, aCli, jobID)
+		assertKeyStateAndStatus(t, kCli, tenantID, k1ID, model.KeyLifeCycleDestroyed, model.KeyProcessingCompleted)
 	})
 }
 
