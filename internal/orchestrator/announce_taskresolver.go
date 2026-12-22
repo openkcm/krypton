@@ -40,10 +40,14 @@ func (h *AnnounceTaskResolver) ConfirmJob(ctx context.Context, job orbital.Job) 
 	}
 
 	err := h.transactor.Transaction(ctx, func(ctx context.Context, stores store.Stores) error {
-		existing, err := stores.Keys.GetKeyByID(ctx, key.ID, key.TenantID)
+		krs, err := stores.Keys.GetKey(ctx, store.GetKeyQuery{
+			KeyID:    key.ID,
+			TenantID: key.TenantID,
+		})
 		if err != nil {
 			return err
 		}
+		existing := krs.Key
 
 		if existing.KeyProcessingState.Status == model.KeyProcessingPending {
 			err = stores.Keys.UpdateKeyStates(ctx, store.UpdateKeyStatesQuery{

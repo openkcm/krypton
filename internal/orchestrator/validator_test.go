@@ -66,7 +66,7 @@ func TestEnsureKey(t *testing.T) {
 	kStore := storesql.NewKeyStore(db)
 	tenant := createTenant(t, db)
 
-	isActivePending := func(key *model.Key) bool {
+	isActivePending := func(key model.Key) bool {
 		return key.LifeCycleState == model.KeyLifeCycleActive &&
 			key.KeyProcessingState.Status == model.KeyProcessingPending
 	}

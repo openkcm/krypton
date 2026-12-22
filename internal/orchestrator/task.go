@@ -87,7 +87,7 @@ func (m *TaskHandler) executePhase(ctx context.Context, kid KeyIdentifier, phase
 	var or *OrbitalOperatorError
 	err := store.ChainTransaction(ctx, m.transactor,
 		ValidateTenantID(kid.TenantID),
-		EnsureKey(kid, func(key *model.Key) bool {
+		EnsureKey(kid, func(key model.Key) bool {
 			return key.LifeCycleState == m.cfg.toState &&
 				key.KeyProcessingState.Status == m.cfg.toStatus
 		}),

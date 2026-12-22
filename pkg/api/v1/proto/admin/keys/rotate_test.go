@@ -476,7 +476,7 @@ func TestRotateKey(t *testing.T) {
 
 func assertKeyStatus(t *testing.T, ks store.Key, key model.Key, state model.KeyLifeCycleState, processing model.KeyProcessingStatus) {
 	t.Helper()
-	got, err := ks.GetKeyByID(t.Context(), key.ID, key.TenantID)
+	got, err := getKey(t, ks, key.ID, key.TenantID)
 	require.NoError(t, err)
 	assert.Equal(t, state, got.LifeCycleState)
 	assert.Equal(t, processing, got.KeyProcessingState.Status)

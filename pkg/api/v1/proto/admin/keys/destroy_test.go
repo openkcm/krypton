@@ -236,7 +236,7 @@ func TestDestroy(t *testing.T) {
 		require.NotNil(t, res)
 		assert.NotEmpty(t, res.GetJobGroupId())
 
-		updatedKey, err := keyStore.GetKeyByID(ctx, key.ID, tenant.ID)
+		updatedKey, err := getKey(t, keyStore, key.ID, tenant.ID)
 		require.NoError(t, err)
 		assert.Equal(t, model.KeyLifeCycleDestroyed, updatedKey.LifeCycleState)
 		assert.Equal(t, model.KeyProcessingPending, updatedKey.KeyProcessingState.Status)
@@ -361,7 +361,7 @@ func TestDestroy(t *testing.T) {
 				assert.NotEmpty(t, res.GetJobGroupId())
 
 				// verify the key state was updated
-				updatedKey, err := keyStore.GetKeyByID(ctx, key.ID, tenant.ID)
+				updatedKey, err := getKey(t, keyStore, key.ID, tenant.ID)
 				require.NoError(t, err)
 				assert.Equal(t, model.KeyLifeCycleDestroyed, updatedKey.LifeCycleState)
 				assert.Equal(t, model.KeyProcessingPending, updatedKey.KeyProcessingState.Status)
@@ -480,7 +480,7 @@ func TestDestroy(t *testing.T) {
 		assertErrorDetails(t, proto.Code_ERROR_CODE_ABORT, err)
 
 		// verify the key state was not modified
-		unchanged, err := keyStore.GetKeyByID(ctx, key.ID, tenant.ID)
+		unchanged, err := getKey(t, keyStore, key.ID, tenant.ID)
 		require.NoError(t, err)
 		assert.Equal(t, model.KeyLifeCycleDestroyed, unchanged.LifeCycleState)
 		assert.Equal(t, model.KeyProcessingCompleted, unchanged.KeyProcessingState.Status)
@@ -534,13 +534,13 @@ func TestDestroy(t *testing.T) {
 		assert.NotEmpty(t, res.GetJobGroupId())
 
 		// verify root was not modified (already destroyed + completed)
-		unchangedRoot, err := keyStore.GetKeyByID(ctx, root.ID, tenant.ID)
+		unchangedRoot, err := getKey(t, keyStore, root.ID, tenant.ID)
 		require.NoError(t, err)
 		assert.Equal(t, model.KeyLifeCycleDestroyed, unchangedRoot.LifeCycleState)
 		assert.Equal(t, model.KeyProcessingCompleted, unchangedRoot.KeyProcessingState.Status)
 
 		// verify child was destroyed
-		updatedChild, err := keyStore.GetKeyByID(ctx, child.ID, tenant.ID)
+		updatedChild, err := getKey(t, keyStore, child.ID, tenant.ID)
 		require.NoError(t, err)
 		assert.Equal(t, model.KeyLifeCycleDestroyed, updatedChild.LifeCycleState)
 		assert.Equal(t, model.KeyProcessingPending, updatedChild.KeyProcessingState.Status)
@@ -596,12 +596,12 @@ func TestDestroy(t *testing.T) {
 		assertErrorDetails(t, proto.Code_ERROR_CODE_ABORT, err)
 
 		// verify neither key was modified
-		unchangedRoot, err := keyStore.GetKeyByID(ctx, root.ID, tenant.ID)
+		unchangedRoot, err := getKey(t, keyStore, root.ID, tenant.ID)
 		require.NoError(t, err)
 		assert.Equal(t, model.KeyLifeCycleDestroyed, unchangedRoot.LifeCycleState)
 		assert.Equal(t, model.KeyProcessingPending, unchangedRoot.KeyProcessingState.Status)
 
-		unchangedChild, err := keyStore.GetKeyByID(ctx, child.ID, tenant.ID)
+		unchangedChild, err := getKey(t, keyStore, child.ID, tenant.ID)
 		require.NoError(t, err)
 		assert.Equal(t, model.KeyLifeCycleActive, unchangedChild.LifeCycleState)
 		assert.Equal(t, model.KeyProcessingCompleted, unchangedChild.KeyProcessingState.Status)
@@ -657,28 +657,28 @@ func TestDestroy(t *testing.T) {
 		assert.NotEmpty(t, res.GetJobGroupId())
 
 		// verify branch A was destroyed (K0, K1a, K2a)
-		updatedK0, err := keyStore.GetKeyByID(ctx, k0.ID, tenant.ID)
+		updatedK0, err := getKey(t, keyStore, k0.ID, tenant.ID)
 		require.NoError(t, err)
 		assert.Equal(t, model.KeyLifeCycleDestroyed, updatedK0.LifeCycleState)
 		assert.Equal(t, model.KeyProcessingPending, updatedK0.KeyProcessingState.Status)
 
-		updatedK1a, err := keyStore.GetKeyByID(ctx, k1a.ID, tenant.ID)
+		updatedK1a, err := getKey(t, keyStore, k1a.ID, tenant.ID)
 		require.NoError(t, err)
 		assert.Equal(t, model.KeyLifeCycleDestroyed, updatedK1a.LifeCycleState)
 		assert.Equal(t, model.KeyProcessingPending, updatedK1a.KeyProcessingState.Status)
 
-		updatedK2a, err := keyStore.GetKeyByID(ctx, k2a.ID, tenant.ID)
+		updatedK2a, err := getKey(t, keyStore, k2a.ID, tenant.ID)
 		require.NoError(t, err)
 		assert.Equal(t, model.KeyLifeCycleDestroyed, updatedK2a.LifeCycleState)
 		assert.Equal(t, model.KeyProcessingPending, updatedK2a.KeyProcessingState.Status)
 
 		// verify branch B was not modified (K1b, K2b)
-		unchangedK1b, err := keyStore.GetKeyByID(ctx, k1b.ID, tenant.ID)
+		unchangedK1b, err := getKey(t, keyStore, k1b.ID, tenant.ID)
 		require.NoError(t, err)
 		assert.Equal(t, model.KeyLifeCycleDestroyed, unchangedK1b.LifeCycleState)
 		assert.Equal(t, model.KeyProcessingPending, unchangedK1b.KeyProcessingState.Status)
 
-		unchangedK2b, err := keyStore.GetKeyByID(ctx, k2b.ID, tenant.ID)
+		unchangedK2b, err := getKey(t, keyStore, k2b.ID, tenant.ID)
 		require.NoError(t, err)
 		assert.Equal(t, model.KeyLifeCycleActive, unchangedK2b.LifeCycleState)
 		assert.Equal(t, model.KeyProcessingCompleted, unchangedK2b.KeyProcessingState.Status)
@@ -737,18 +737,18 @@ func TestDestroy(t *testing.T) {
 		assert.NotEmpty(t, res.GetJobGroupId())
 
 		// verify K0 and K1 are destroyed
-		updatedK0, err := keyStore.GetKeyByID(ctx, k0.ID, tenant.ID)
+		updatedK0, err := getKey(t, keyStore, k0.ID, tenant.ID)
 		require.NoError(t, err)
 		assert.Equal(t, model.KeyLifeCycleDestroyed, updatedK0.LifeCycleState)
 		assert.Equal(t, model.KeyProcessingPending, updatedK0.KeyProcessingState.Status)
 
-		updatedK1, err := keyStore.GetKeyByID(ctx, k1.ID, tenant.ID)
+		updatedK1, err := getKey(t, keyStore, k1.ID, tenant.ID)
 		require.NoError(t, err)
 		assert.Equal(t, model.KeyLifeCycleDestroyed, updatedK1.LifeCycleState)
 		assert.Equal(t, model.KeyProcessingPending, updatedK1.KeyProcessingState.Status)
 
 		// verify K2 was not modified (still destroyed+pending)
-		updatedK2, err := keyStore.GetKeyByID(ctx, k2.ID, tenant.ID)
+		updatedK2, err := getKey(t, keyStore, k2.ID, tenant.ID)
 		require.NoError(t, err)
 		assert.Equal(t, model.KeyLifeCycleDestroyed, updatedK2.LifeCycleState)
 		assert.Equal(t, model.KeyProcessingPending, updatedK2.KeyProcessingState.Status)
@@ -806,19 +806,19 @@ func TestDestroy(t *testing.T) {
 		assert.NotEmpty(t, res.GetJobGroupId())
 
 		// verify K0 was destroyed
-		updatedK0, err := keyStore.GetKeyByID(ctx, k0.ID, tenant.ID)
+		updatedK0, err := getKey(t, keyStore, k0.ID, tenant.ID)
 		require.NoError(t, err)
 		assert.Equal(t, model.KeyLifeCycleDestroyed, updatedK0.LifeCycleState)
 		assert.Equal(t, model.KeyProcessingPending, updatedK0.KeyProcessingState.Status)
 
 		// verify K1 was not modified (already destroyed + completed)
-		updatedK1, err := keyStore.GetKeyByID(ctx, k1.ID, tenant.ID)
+		updatedK1, err := getKey(t, keyStore, k1.ID, tenant.ID)
 		require.NoError(t, err)
 		assert.Equal(t, model.KeyLifeCycleDestroyed, updatedK1.LifeCycleState)
 		assert.Equal(t, model.KeyProcessingCompleted, updatedK1.KeyProcessingState.Status)
 
 		// verify K2 was destroyed
-		updatedK2, err := keyStore.GetKeyByID(ctx, k2.ID, tenant.ID)
+		updatedK2, err := getKey(t, keyStore, k2.ID, tenant.ID)
 		require.NoError(t, err)
 		assert.Equal(t, model.KeyLifeCycleDestroyed, updatedK2.LifeCycleState)
 		assert.Equal(t, model.KeyProcessingPending, updatedK2.KeyProcessingState.Status)
@@ -877,12 +877,12 @@ func TestDestroy(t *testing.T) {
 		assertErrorDetails(t, proto.Code_ERROR_CODE_ABORT, err)
 
 		// verify neither key was modified
-		unchangedRoot, err := keyStore.GetKeyByID(ctx, root.ID, tenant.ID)
+		unchangedRoot, err := getKey(t, keyStore, root.ID, tenant.ID)
 		require.NoError(t, err)
 		assert.Equal(t, model.KeyLifeCycleDestroyed, unchangedRoot.LifeCycleState)
 		assert.Equal(t, model.KeyProcessingCompleted, unchangedRoot.KeyProcessingState.Status)
 
-		unchangedChild, err := keyStore.GetKeyByID(ctx, child.ID, tenant.ID)
+		unchangedChild, err := getKey(t, keyStore, child.ID, tenant.ID)
 		require.NoError(t, err)
 		assert.Equal(t, model.KeyLifeCycleDestroyed, unchangedChild.LifeCycleState)
 		assert.Equal(t, model.KeyProcessingCompleted, unchangedChild.KeyProcessingState.Status)
@@ -937,13 +937,13 @@ func TestDestroy(t *testing.T) {
 		assert.NotEmpty(t, res.GetJobGroupId())
 
 		// verify root was destroyed
-		updatedRoot, err := keyStore.GetKeyByID(ctx, root.ID, tenant.ID)
+		updatedRoot, err := getKey(t, keyStore, root.ID, tenant.ID)
 		require.NoError(t, err)
 		assert.Equal(t, model.KeyLifeCycleDestroyed, updatedRoot.LifeCycleState)
 		assert.Equal(t, model.KeyProcessingPending, updatedRoot.KeyProcessingState.Status)
 
 		// verify child was NOT destroyed
-		unchangedChild, err := keyStore.GetKeyByID(ctx, child.ID, tenant.ID)
+		unchangedChild, err := getKey(t, keyStore, child.ID, tenant.ID)
 		require.NoError(t, err)
 		assert.Equal(t, model.KeyLifeCycleActive, unchangedChild.LifeCycleState)
 		assert.Equal(t, model.KeyProcessingCompleted, unchangedChild.KeyProcessingState.Status)
@@ -999,7 +999,7 @@ func TestDestroy(t *testing.T) {
 
 		// verify all keys were destroyed
 		for _, key := range []model.Key{k0, k1a, k1b, k1c} {
-			updated, err := keyStore.GetKeyByID(ctx, key.ID, tenant.ID)
+			updated, err := getKey(t, keyStore, key.ID, tenant.ID)
 			require.NoError(t, err)
 			assert.Equal(t, model.KeyLifeCycleDestroyed, updated.LifeCycleState, "key %s should be destroyed", key.ID)
 			assert.Equal(t, model.KeyProcessingPending, updated.KeyProcessingState.Status, "key %s should be pending", key.ID)

@@ -265,15 +265,18 @@ func validateTenant(tenantID string) store.TransactionFunc {
 	}
 }
 
-func fetchKey(ctx context.Context, s store.Key, keyID, tenantID string) (*model.Key, error) {
-	key, err := s.GetKeyByID(ctx, keyID, tenantID)
+func fetchKey(ctx context.Context, s store.Key, keyID, tenantID string) (model.Key, error) {
+	krs, err := s.GetKey(ctx, store.GetKeyQuery{
+		KeyID:    keyID,
+		TenantID: tenantID,
+	})
 	if err == nil {
-		return key, nil
+		return krs.Key, nil
 	}
 	if errors.Is(err, store.ErrKeyNotFound) {
-		return key, codeFailedWithAbort(fmt.Errorf("key not found: %w", err))
+		return model.Key{}, codeFailedWithAbort(fmt.Errorf("key not found: %w", err))
 	}
-	return nil, codeInternalWithRetry(fmt.Errorf("failed to fetch key: %w", err))
+	return model.Key{}, codeInternalWithRetry(fmt.Errorf("failed to fetch key: %w", err))
 }
 
 func ensureKeyState(key, req model.KeyLifeCycleState) error {

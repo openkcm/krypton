@@ -221,23 +221,27 @@ func (m *Manager) DescribeKey(ctx context.Context, req DescribeKeyRequest) (Desc
 	if !ok {
 		return DescribeKeyResponse{}, fmt.Errorf("%w: key kind %s", ErrProcessorNotFound, key.Kind)
 	}
-	return DescribeKeyResponse{Key: *key, KeyVersion: kv, Algorithm: alg}, nil
+	return DescribeKeyResponse{Key: key, KeyVersion: kv, Algorithm: alg}, nil
 }
 
 // resolveActiveKey resolves a usable key version and its key record, requiring
 // the key to be in the active lifecycle state.
-func (m *Manager) resolveActiveKey(ctx context.Context, tenantID, keyID string, version int) (*model.Key, model.KeyVersion, error) {
+func (m *Manager) resolveActiveKey(ctx context.Context, tenantID, keyID string, version int) (model.Key, model.KeyVersion, error) {
 	kv, err := m.resolveUsableKeyVersion(ctx, tenantID, keyID, version)
 	if err != nil {
-		return nil, model.KeyVersion{}, err
+		return model.Key{}, model.KeyVersion{}, err
 	}
 
-	key, err := m.store.GetKeyByID(ctx, keyID, tenantID)
+	krs, err := m.store.GetKey(ctx, store.GetKeyQuery{
+		KeyID:    keyID,
+		TenantID: tenantID,
+	})
 	if err != nil {
-		return nil, model.KeyVersion{}, err
+		return model.Key{}, model.KeyVersion{}, err
 	}
+	key := krs.Key
 	if key.LifeCycleState != model.KeyLifeCycleActive {
-		return nil, model.KeyVersion{}, fmt.Errorf("%w: key %s is in state %s", ErrKeyNotActivated, key.ID, key.LifeCycleState)
+		return model.Key{}, model.KeyVersion{}, fmt.Errorf("%w: key %s is in state %s", ErrKeyNotActivated, key.ID, key.LifeCycleState)
 	}
 	return key, kv, nil
 }
@@ -336,7 +340,7 @@ func resolveRemoteParent(cfg ManagerConfig, binding spec.KeyBinding) (sealer.Sea
 	return mgr, nil
 }
 
-func resolveLocalParent(ctx context.Context, cfg ManagerConfig, mgr *Manager, kind model.KeyKind) (sealer.Sealer, error) {
+func resolveLocalParent(_ context.Context, cfg ManagerConfig, mgr *Manager, kind model.KeyKind) (sealer.Sealer, error) {
 	parentSpec, ok := cfg.Hierarchy.FindParentKeySpec(kind)
 	if !ok {
 		return nil, fmt.Errorf("no parent key spec found for key kind %s", kind)

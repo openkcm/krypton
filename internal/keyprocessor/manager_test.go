@@ -115,10 +115,10 @@ func TestManagerSeal(t *testing.T) {
 			}, nil
 		}
 		ks := &keyStoreWrapper{}
-		ks.getKeyByIDFn = func(_ context.Context, id, tid string) (*model.Key, error) {
-			assert.Equal(t, keyID, id)
-			assert.Equal(t, tenantID, tid)
-			return nil, storeErr
+		ks.getKeyFn = func(ctx context.Context, q store.GetKeyQuery) (store.GetKeyResult, error) {
+			assert.Equal(t, keyID, q.KeyID)
+			assert.Equal(t, tenantID, q.TenantID)
+			return store.GetKeyResult{}, storeErr
 		}
 		c := keyprocessor.NewTestManager(ks, kvs, nil)
 
@@ -137,7 +137,7 @@ func TestManagerSeal(t *testing.T) {
 
 	t.Run("should return error if key is not active", func(t *testing.T) {
 		// given
-		key := &model.Key{
+		key := model.Key{
 			ID:             uuid.New().String(),
 			TenantID:       uuid.New().String(),
 			Kind:           "K1",
@@ -151,8 +151,8 @@ func TestManagerSeal(t *testing.T) {
 			}, nil
 		}
 		ks := &keyStoreWrapper{}
-		ks.getKeyByIDFn = func(_ context.Context, _, _ string) (*model.Key, error) {
-			return key, nil
+		ks.getKeyFn = func(ctx context.Context, q store.GetKeyQuery) (store.GetKeyResult, error) {
+			return store.GetKeyResult{Key: key}, nil
 		}
 		c := keyprocessor.NewTestManager(ks, kvs, nil)
 
@@ -171,7 +171,7 @@ func TestManagerSeal(t *testing.T) {
 
 	t.Run("should return error if processor not found for key kind", func(t *testing.T) {
 		// given
-		key := &model.Key{
+		key := model.Key{
 			ID:             uuid.New().String(),
 			TenantID:       uuid.New().String(),
 			Kind:           "UNKNOWN_KIND",
@@ -185,8 +185,8 @@ func TestManagerSeal(t *testing.T) {
 			}, nil
 		}
 		ks := &keyStoreWrapper{}
-		ks.getKeyByIDFn = func(_ context.Context, _, _ string) (*model.Key, error) {
-			return key, nil
+		ks.getKeyFn = func(ctx context.Context, q store.GetKeyQuery) (store.GetKeyResult, error) {
+			return store.GetKeyResult{Key: key}, nil
 		}
 		c := keyprocessor.NewTestManager(ks, kvs, map[model.KeyKind]keyprocessor.Processor{})
 
@@ -302,8 +302,8 @@ func TestManagerUnseal(t *testing.T) {
 			}, nil
 		}
 		ks := &keyStoreWrapper{}
-		ks.getKeyByIDFn = func(_ context.Context, _, _ string) (*model.Key, error) {
-			return nil, storeErr
+		ks.getKeyFn = func(ctx context.Context, q store.GetKeyQuery) (store.GetKeyResult, error) {
+			return store.GetKeyResult{}, storeErr
 		}
 		c := keyprocessor.NewTestManager(ks, kvs, nil)
 
@@ -322,7 +322,7 @@ func TestManagerUnseal(t *testing.T) {
 
 	t.Run("should return error if processor not found for key kind", func(t *testing.T) {
 		// given
-		key := &model.Key{
+		key := model.Key{
 			ID:             uuid.New().String(),
 			TenantID:       uuid.New().String(),
 			Kind:           "UNKNOWN_KIND",
@@ -336,8 +336,8 @@ func TestManagerUnseal(t *testing.T) {
 			}, nil
 		}
 		ks := &keyStoreWrapper{}
-		ks.getKeyByIDFn = func(_ context.Context, _, _ string) (*model.Key, error) {
-			return key, nil
+		ks.getKeyFn = func(ctx context.Context, q store.GetKeyQuery) (store.GetKeyResult, error) {
+			return store.GetKeyResult{Key: key}, nil
 		}
 		c := keyprocessor.NewTestManager(ks, kvs, map[model.KeyKind]keyprocessor.Processor{})
 
@@ -960,7 +960,7 @@ func TestNewManager(t *testing.T) {
 func TestManagerDescribeKey(t *testing.T) {
 	t.Run("should return key metadata for an active key", func(t *testing.T) {
 		// given
-		key := &model.Key{
+		key := model.Key{
 			ID:             uuid.New().String(),
 			TenantID:       uuid.New().String(),
 			Kind:           "K1",
@@ -976,10 +976,10 @@ func TestManagerDescribeKey(t *testing.T) {
 			return store.ListKeyVersionsResult{KeyVersions: []model.KeyVersion{kv}}, nil
 		}
 		ks := &keyStoreWrapper{}
-		ks.getKeyByIDFn = func(_ context.Context, id, tid string) (*model.Key, error) {
-			assert.Equal(t, key.ID, id)
-			assert.Equal(t, key.TenantID, tid)
-			return key, nil
+		ks.getKeyFn = func(ctx context.Context, q store.GetKeyQuery) (store.GetKeyResult, error) {
+			assert.Equal(t, key.ID, q.KeyID)
+			assert.Equal(t, key.TenantID, q.TenantID)
+			return store.GetKeyResult{Key: key}, nil
 		}
 		c := keyprocessor.NewTestManagerWithAlgorithms(ks, kvs, nil,
 			map[model.KeyKind]cryptor.KeyAlgorithm{key.Kind: cryptor.KeyAlgorithmAES256})
@@ -993,14 +993,14 @@ func TestManagerDescribeKey(t *testing.T) {
 
 		// then
 		assert.NoError(t, err)
-		assert.Equal(t, *key, resp.Key)
+		assert.Equal(t, key, resp.Key)
 		assert.Equal(t, kv, resp.KeyVersion)
 		assert.Equal(t, cryptor.KeyAlgorithmAES256, resp.Algorithm)
 	})
 
 	t.Run("should resolve the latest usable version when version is zero", func(t *testing.T) {
 		// given
-		key := &model.Key{
+		key := model.Key{
 			ID:             uuid.New().String(),
 			TenantID:       uuid.New().String(),
 			Kind:           "K1",
@@ -1015,8 +1015,8 @@ func TestManagerDescribeKey(t *testing.T) {
 			}, nil
 		}
 		ks := &keyStoreWrapper{}
-		ks.getKeyByIDFn = func(_ context.Context, _, _ string) (*model.Key, error) {
-			return key, nil
+		ks.getKeyFn = func(_ context.Context, _ store.GetKeyQuery) (store.GetKeyResult, error) {
+			return store.GetKeyResult{Key: key}, nil
 		}
 		c := keyprocessor.NewTestManagerWithAlgorithms(ks, kvs, nil,
 			map[model.KeyKind]cryptor.KeyAlgorithm{key.Kind: cryptor.KeyAlgorithmAES256})
@@ -1087,8 +1087,8 @@ func TestManagerDescribeKey(t *testing.T) {
 			}, nil
 		}
 		ks := &keyStoreWrapper{}
-		ks.getKeyByIDFn = func(_ context.Context, _, _ string) (*model.Key, error) {
-			return nil, storeErr
+		ks.getKeyFn = func(_ context.Context, _ store.GetKeyQuery) (store.GetKeyResult, error) {
+			return store.GetKeyResult{}, storeErr
 		}
 		c := keyprocessor.NewTestManagerWithAlgorithms(ks, kvs, nil, nil)
 
@@ -1106,7 +1106,7 @@ func TestManagerDescribeKey(t *testing.T) {
 
 	t.Run("should return error if key is not active", func(t *testing.T) {
 		// given
-		key := &model.Key{
+		key := model.Key{
 			ID:             uuid.New().String(),
 			TenantID:       uuid.New().String(),
 			Kind:           "K1",
@@ -1120,8 +1120,8 @@ func TestManagerDescribeKey(t *testing.T) {
 			}, nil
 		}
 		ks := &keyStoreWrapper{}
-		ks.getKeyByIDFn = func(_ context.Context, _, _ string) (*model.Key, error) {
-			return key, nil
+		ks.getKeyFn = func(_ context.Context, _ store.GetKeyQuery) (store.GetKeyResult, error) {
+			return store.GetKeyResult{Key: key}, nil
 		}
 		c := keyprocessor.NewTestManagerWithAlgorithms(ks, kvs, nil, nil)
 
@@ -1139,7 +1139,7 @@ func TestManagerDescribeKey(t *testing.T) {
 
 	t.Run("should return error if no algorithm registered for key kind", func(t *testing.T) {
 		// given
-		key := &model.Key{
+		key := model.Key{
 			ID:             uuid.New().String(),
 			TenantID:       uuid.New().String(),
 			Kind:           "UNKNOWN_KIND",
@@ -1153,8 +1153,8 @@ func TestManagerDescribeKey(t *testing.T) {
 			}, nil
 		}
 		ks := &keyStoreWrapper{}
-		ks.getKeyByIDFn = func(_ context.Context, _, _ string) (*model.Key, error) {
-			return key, nil
+		ks.getKeyFn = func(_ context.Context, _ store.GetKeyQuery) (store.GetKeyResult, error) {
+			return store.GetKeyResult{Key: key}, nil
 		}
 		c := keyprocessor.NewTestManagerWithAlgorithms(ks, kvs, nil, map[model.KeyKind]cryptor.KeyAlgorithm{})
 
@@ -1174,14 +1174,16 @@ func TestManagerDescribeKey(t *testing.T) {
 type keyStoreWrapper struct {
 	store.Key
 
-	getKeyByIDFn func(context.Context, string, string) (*model.Key, error)
+	getKeyFn func(context.Context, store.GetKeyQuery) (store.GetKeyResult, error)
 }
 
-func (w *keyStoreWrapper) GetKeyByID(ctx context.Context, id, tenantID string) (*model.Key, error) {
-	if w.getKeyByIDFn != nil {
-		return w.getKeyByIDFn(ctx, id, tenantID)
+func (w *keyStoreWrapper) GetKey(ctx context.Context, q store.GetKeyQuery) (store.GetKeyResult, error) {
+	if w.getKeyFn != nil {
+		return w.getKeyFn(ctx, q)
 	}
-	return w.Key.GetKeyByID(ctx, id, tenantID)
+	return w.Key.GetKey(ctx, store.GetKeyQuery{
+		KeyID: q.KeyID, TenantID: q.TenantID,
+	})
 }
 
 type keyVersionStoreWrapper struct {
@@ -1348,10 +1350,10 @@ func TestManagerExportSecret(t *testing.T) {
 			}, nil
 		}
 		ks := &keyStoreWrapper{}
-		ks.getKeyByIDFn = func(_ context.Context, id, tid string) (*model.Key, error) {
-			assert.Equal(t, keyID, id)
-			assert.Equal(t, tenantID, tid)
-			return nil, storeErr
+		ks.getKeyFn = func(ctx context.Context, q store.GetKeyQuery) (store.GetKeyResult, error) {
+			assert.Equal(t, keyID, q.KeyID)
+			assert.Equal(t, tenantID, q.TenantID)
+			return store.GetKeyResult{}, storeErr
 		}
 		c := keyprocessor.NewTestManager(ks, kvs, nil)
 
@@ -1369,7 +1371,7 @@ func TestManagerExportSecret(t *testing.T) {
 
 	t.Run("should return error if key is not active", func(t *testing.T) {
 		// given
-		key := &model.Key{
+		key := model.Key{
 			ID:             uuid.New().String(),
 			TenantID:       uuid.New().String(),
 			Kind:           "K1",
@@ -1383,8 +1385,8 @@ func TestManagerExportSecret(t *testing.T) {
 			}, nil
 		}
 		ks := &keyStoreWrapper{}
-		ks.getKeyByIDFn = func(_ context.Context, _, _ string) (*model.Key, error) {
-			return key, nil
+		ks.getKeyFn = func(ctx context.Context, q store.GetKeyQuery) (store.GetKeyResult, error) {
+			return store.GetKeyResult{Key: key}, nil
 		}
 		c := keyprocessor.NewTestManager(ks, kvs, nil)
 
@@ -1402,7 +1404,7 @@ func TestManagerExportSecret(t *testing.T) {
 
 	t.Run("should return error if processor not found for key kind", func(t *testing.T) {
 		// given
-		key := &model.Key{
+		key := model.Key{
 			ID:             uuid.New().String(),
 			TenantID:       uuid.New().String(),
 			Kind:           "UNKNOWN_KIND",
@@ -1416,8 +1418,8 @@ func TestManagerExportSecret(t *testing.T) {
 			}, nil
 		}
 		ks := &keyStoreWrapper{}
-		ks.getKeyByIDFn = func(_ context.Context, _, _ string) (*model.Key, error) {
-			return key, nil
+		ks.getKeyFn = func(ctx context.Context, q store.GetKeyQuery) (store.GetKeyResult, error) {
+			return store.GetKeyResult{Key: key}, nil
 		}
 		c := keyprocessor.NewTestManager(ks, kvs, map[model.KeyKind]keyprocessor.Processor{})
 

@@ -66,7 +66,7 @@ func TestCreateKey(t *testing.T) {
 		err := keyStore.CreateKey(ctx, key)
 		require.NoError(t, err)
 
-		got, err := keyStore.GetKeyByID(ctx, key.ID, key.TenantID)
+		got, err := getKey(t, keyStore, key.ID, key.TenantID)
 		assert.NoError(t, err)
 		assert.Equal(t, key.ID, got.ID)
 		assert.Equal(t, key.Name, got.Name)
@@ -91,7 +91,7 @@ func TestCreateKey(t *testing.T) {
 		err := keyStore.CreateKey(ctx, key)
 		require.NoError(t, err)
 
-		got, err := keyStore.GetKeyByID(ctx, key.ID, key.TenantID)
+		got, err := getKey(t, keyStore, key.ID, key.TenantID)
 		assert.NoError(t, err)
 		assert.Equal(t, key.ID, got.ID)
 		require.NotNil(t, got.ParentID)
@@ -131,7 +131,7 @@ func TestGetKeyByID(t *testing.T) {
 		key := model.NewKey(tenant.ID, "find-me", "K0", nil, "root", model.Labels{"env": "staging"})
 		require.NoError(t, keyStore.CreateKey(ctx, key))
 
-		got, err := keyStore.GetKeyByID(ctx, key.ID, tenant.ID)
+		got, err := getKey(t, keyStore, key.ID, tenant.ID)
 
 		assert.NoError(t, err)
 		assert.Equal(t, key.ID, got.ID)
@@ -153,7 +153,7 @@ func TestGetKeyByID(t *testing.T) {
 		child := model.NewKey(tenant.ID, "child", "K1", &parent.ID, "agent-aws", nil)
 		require.NoError(t, keyStore.CreateKey(ctx, child))
 
-		got, err := keyStore.GetKeyByID(ctx, child.ID, tenant.ID)
+		got, err := getKey(t, keyStore, child.ID, tenant.ID)
 
 		assert.NoError(t, err)
 		require.NotNil(t, got.ParentID)
@@ -162,7 +162,7 @@ func TestGetKeyByID(t *testing.T) {
 	})
 
 	t.Run("should return not found for nonexistent key", func(t *testing.T) {
-		_, err := keyStore.GetKeyByID(ctx, uuid.New().String(), tenant.ID)
+		_, err := getKey(t, keyStore, uuid.New().String(), tenant.ID)
 		assert.ErrorIs(t, err, store.ErrKeyNotFound)
 	})
 
@@ -170,7 +170,7 @@ func TestGetKeyByID(t *testing.T) {
 		key := model.NewKey(tenant.ID, "wrong-tenant-key", "K0", nil, "root", nil)
 		require.NoError(t, keyStore.CreateKey(ctx, key))
 
-		_, err := keyStore.GetKeyByID(ctx, key.ID, uuid.New().String())
+		_, err := getKey(t, keyStore, key.ID, uuid.New().String())
 		assert.ErrorIs(t, err, store.ErrKeyNotFound)
 	})
 }
@@ -197,7 +197,7 @@ func TestUpdateKeyLifeCycleState(t *testing.T) {
 		})
 		require.NoError(t, err)
 
-		got, err := keyStore.GetKeyByID(ctx, key.ID, tenant.ID)
+		got, err := getKey(t, keyStore, key.ID, tenant.ID)
 		require.NoError(t, err)
 		assert.Equal(t, model.KeyLifeCycleActive, got.LifeCycleState)
 		assert.Greater(t, got.UpdatedAt, got.CreatedAt)
@@ -246,7 +246,7 @@ func TestUpdateKeyProcessingState(t *testing.T) {
 		})
 		require.NoError(t, err)
 
-		got, err := keyStore.GetKeyByID(ctx, key.ID, tenant.ID)
+		got, err := getKey(t, keyStore, key.ID, tenant.ID)
 		require.NoError(t, err)
 		assert.Equal(t, model.KeyProcessingInProgress, got.KeyProcessingState.Status)
 		assert.Equal(t, jobID, got.KeyProcessingState.JobID)
@@ -264,7 +264,7 @@ func TestUpdateKeyProcessingState(t *testing.T) {
 		})
 		require.NoError(t, err)
 
-		got, err := keyStore.GetKeyByID(ctx, key.ID, tenant.ID)
+		got, err := getKey(t, keyStore, key.ID, tenant.ID)
 		require.NoError(t, err)
 		assert.Equal(t, model.KeyProcessingFailed, got.KeyProcessingState.Status)
 		assert.Empty(t, got.KeyProcessingState.JobID)
@@ -1540,7 +1540,7 @@ func TestUpdateKeyStates(t *testing.T) {
 		// then
 		require.NoError(t, err)
 
-		got, err := keyStore.GetKeyByID(ctx, key.ID, tenant.ID)
+		got, err := getKey(t, keyStore, key.ID, tenant.ID)
 		require.NoError(t, err)
 		assert.Equal(t, model.KeyLifeCycleCompromised, got.LifeCycleState)
 		assert.Equal(t, model.KeyProcessingCompleted, got.KeyProcessingState.Status)
@@ -1563,7 +1563,7 @@ func TestUpdateKeyStates(t *testing.T) {
 		// then
 		require.NoError(t, err)
 
-		got, err := keyStore.GetKeyByID(ctx, key.ID, tenant.ID)
+		got, err := getKey(t, keyStore, key.ID, tenant.ID)
 		require.NoError(t, err)
 		assert.Equal(t, model.KeyLifeCycleCompromised, got.LifeCycleState)
 		assert.Equal(t, model.KeyProcessingCompleted, got.KeyProcessingState.Status)
@@ -1586,7 +1586,7 @@ func TestUpdateKeyStates(t *testing.T) {
 		// then
 		require.NoError(t, err)
 
-		got, err := keyStore.GetKeyByID(ctx, key.ID, tenant.ID)
+		got, err := getKey(t, keyStore, key.ID, tenant.ID)
 		require.NoError(t, err)
 		assert.Equal(t, model.KeyLifeCycleCompromised, got.LifeCycleState)
 		assert.Equal(t, model.KeyProcessingCompleted, got.KeyProcessingState.Status)
@@ -1608,7 +1608,7 @@ func TestUpdateKeyStates(t *testing.T) {
 		// then
 		require.NoError(t, err)
 
-		got, err := keyStore.GetKeyByID(ctx, key.ID, tenant.ID)
+		got, err := getKey(t, keyStore, key.ID, tenant.ID)
 		require.NoError(t, err)
 		assert.Equal(t, model.KeyLifeCycleCompromised, got.LifeCycleState)
 		assert.Equal(t, model.KeyProcessingCompleted, got.KeyProcessingState.Status)
@@ -1635,7 +1635,7 @@ func TestUpdateKeyStates(t *testing.T) {
 		require.Error(t, err)
 		assert.ErrorIs(t, err, store.ErrKeyNotFound)
 
-		got, err := keyStore.GetKeyByID(ctx, key.ID, tenant.ID)
+		got, err := getKey(t, keyStore, key.ID, tenant.ID)
 		require.NoError(t, err)
 		assert.Equal(t, model.KeyLifeCyclePreActivation, got.LifeCycleState)
 		assert.Equal(t, model.KeyProcessingPending, got.KeyProcessingState.Status)
@@ -1662,7 +1662,7 @@ func TestUpdateKeyStates(t *testing.T) {
 		require.Error(t, err)
 		assert.ErrorIs(t, err, store.ErrKeyNotFound)
 
-		got, err := keyStore.GetKeyByID(ctx, key.ID, tenant.ID)
+		got, err := getKey(t, keyStore, key.ID, tenant.ID)
 		require.NoError(t, err)
 		assert.Equal(t, model.KeyLifeCyclePreActivation, got.LifeCycleState)
 		assert.Equal(t, model.KeyProcessingPending, got.KeyProcessingState.Status)
@@ -1759,4 +1759,16 @@ func createTenant(t *testing.T, s *storesql.TenantStore) model.Tenant {
 	result, err := s.UpsertTenant(t.Context(), store.UpsertTenantQuery{Tenant: tenant})
 	require.NoError(t, err)
 	return result.Tenant
+}
+
+func getKey(t *testing.T, s store.Key, keyID, tenantID string) (model.Key, error) {
+	t.Helper()
+	krs, err := s.GetKey(t.Context(), store.GetKeyQuery{
+		TenantID: tenantID,
+		KeyID:    keyID,
+	})
+	if err != nil {
+		return model.Key{}, err
+	}
+	return krs.Key, nil
 }

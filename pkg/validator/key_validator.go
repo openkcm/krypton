@@ -152,10 +152,14 @@ func ValidateTenant(tenantID string) store.TransactionFunc {
 // If the key is already in the requested state, it returns no error.
 func ValidateTransition(tenantID, keyID string, to model.KeyLifeCycleState) store.TransactionFunc {
 	return func(ctx context.Context, stores store.Stores) error {
-		key, err := stores.Keys.GetKeyByID(ctx, keyID, tenantID)
+		krs, err := stores.Keys.GetKey(ctx, store.GetKeyQuery{
+			KeyID:    keyID,
+			TenantID: tenantID,
+		})
 		if err != nil {
 			return err
 		}
+		key := krs.Key
 		if key.LifeCycleState != to {
 			return keylifecycle.ValidateTransition(key.LifeCycleState, to)
 		}
@@ -167,10 +171,14 @@ func ValidateTransition(tenantID, keyID string, to model.KeyLifeCycleState) stor
 // key permits the requested usage in its current lifecycle state.
 func ValidateKeyUsage(tenantID, keyID string, usage spec.KeyUsage) store.TransactionFunc {
 	return func(ctx context.Context, stores store.Stores) error {
-		key, err := stores.Keys.GetKeyByID(ctx, keyID, tenantID)
+		krs, err := stores.Keys.GetKey(ctx, store.GetKeyQuery{
+			KeyID:    keyID,
+			TenantID: tenantID,
+		})
 		if err != nil {
 			return err
 		}
+		key := krs.Key
 		if key.KeyProcessingState.Status != model.KeyProcessingCompleted {
 			return ErrKeyTransientState
 		}
@@ -279,13 +287,17 @@ func ValidateKeyHierarchy(k model.Key, h spec.KeyHierarchy) store.TransactionFun
 			return ErrNonRootKey
 		}
 
-		parent, err := stores.Keys.GetKeyByID(ctx, *k.ParentID, k.TenantID)
+		krs, err := stores.Keys.GetKey(ctx, store.GetKeyQuery{
+			KeyID:    *k.ParentID,
+			TenantID: k.TenantID,
+		})
 		if errors.Is(err, store.ErrKeyNotFound) {
 			return ErrInvalidParentKey
 		}
 		if err != nil {
 			return err
 		}
+		parent := krs.Key
 
 		childIdx := h.IndexOf(k.Kind)
 		parentIdx := h.IndexOf(parent.Kind)

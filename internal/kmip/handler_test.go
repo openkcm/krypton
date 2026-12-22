@@ -111,8 +111,8 @@ func TestHandleGet(t *testing.T) {
 		env := newTestEnv(t, tenant, keyID)
 		// A usable version exists but the key record is gone, so the
 		// store.ErrKeyNotFound mapping arm is exercised.
-		env.keys.getKeyByIDFn = func(context.Context, string, string) (*model.Key, error) {
-			return nil, store.ErrKeyNotFound
+		env.keys.getKeyFn = func(context.Context, store.GetKeyQuery) (store.GetKeyResult, error) {
+			return store.GetKeyResult{}, store.ErrKeyNotFound
 		}
 		h := kmip.NewTestHandler(env.mgr)
 		withPeerCerts(t, []*x509.Certificate{certWithCN(tenant)})
@@ -135,8 +135,8 @@ func TestHandleGet(t *testing.T) {
 
 	t.Run("key not active -> PermissionDenied", func(t *testing.T) {
 		env := newTestEnv(t, tenant, keyID)
-		env.keys.getKeyByIDFn = func(_ context.Context, id, _ string) (*model.Key, error) {
-			return &model.Key{ID: id, TenantID: tenant, Kind: dekKind, LifeCycleState: model.KeyLifeCycleDeactivated}, nil
+		env.keys.getKeyFn = func(context.Context, store.GetKeyQuery) (store.GetKeyResult, error) {
+			return store.GetKeyResult{Key: model.Key{ID: keyID, TenantID: tenant, Kind: dekKind, LifeCycleState: model.KeyLifeCycleDeactivated}}, nil
 		}
 		h := kmip.NewTestHandler(env.mgr)
 		withPeerCerts(t, []*x509.Certificate{certWithCN(tenant)})
@@ -364,8 +364,8 @@ func TestHandleGetAttributes(t *testing.T) {
 		env := newTestEnv(t, tenant, keyID)
 		// A usable version exists but the key record is gone, so the
 		// store.ErrKeyNotFound mapping arm is exercised.
-		env.keys.getKeyByIDFn = func(context.Context, string, string) (*model.Key, error) {
-			return nil, store.ErrKeyNotFound
+		env.keys.getKeyFn = func(context.Context, store.GetKeyQuery) (store.GetKeyResult, error) {
+			return store.GetKeyResult{}, store.ErrKeyNotFound
 		}
 		h := kmip.NewTestHandler(env.mgr)
 		withPeerCerts(t, []*x509.Certificate{certWithCN(tenant)})
@@ -386,8 +386,8 @@ func TestHandleGetAttributes(t *testing.T) {
 
 	t.Run("key not active -> PermissionDenied", func(t *testing.T) {
 		env := newTestEnv(t, tenant, keyID)
-		env.keys.getKeyByIDFn = func(_ context.Context, id, _ string) (*model.Key, error) {
-			return &model.Key{ID: id, TenantID: tenant, Kind: dekKind, LifeCycleState: model.KeyLifeCycleDeactivated}, nil
+		env.keys.getKeyFn = func(ctx context.Context, q store.GetKeyQuery) (store.GetKeyResult, error) {
+			return store.GetKeyResult{Key: model.Key{ID: q.KeyID, TenantID: tenant, Kind: dekKind, LifeCycleState: model.KeyLifeCycleDeactivated}}, nil
 		}
 		h := kmip.NewTestHandler(env.mgr)
 		withPeerCerts(t, []*x509.Certificate{certWithCN(tenant)})

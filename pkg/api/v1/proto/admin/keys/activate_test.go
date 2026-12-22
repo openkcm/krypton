@@ -359,7 +359,7 @@ func TestActivateKey(t *testing.T) {
 		assertErrorDetails(t, proto.Code_ERROR_CODE_ABORT, err)
 
 		// verify the key state was not modified
-		unchanged, err := keyStore.GetKeyByID(ctx, key.ID, tenant.ID)
+		unchanged, err := getKey(t, keyStore, key.ID, tenant.ID)
 		require.NoError(t, err)
 		assert.Equal(t, model.KeyLifeCycleActive, unchanged.LifeCycleState)
 		assert.Equal(t, model.KeyProcessingCompleted, unchanged.KeyProcessingState.Status)
@@ -397,13 +397,13 @@ func TestActivateKey(t *testing.T) {
 		assert.NotEmpty(t, res.GetJobGroupId())
 
 		// verify root was not modified (already active + completed)
-		unchangedRoot, err := keyStore.GetKeyByID(ctx, root.ID, tenant.ID)
+		unchangedRoot, err := getKey(t, keyStore, root.ID, tenant.ID)
 		require.NoError(t, err)
 		assert.Equal(t, model.KeyLifeCycleActive, unchangedRoot.LifeCycleState)
 		assert.Equal(t, model.KeyProcessingCompleted, unchangedRoot.KeyProcessingState.Status)
 
 		// verify child was activated
-		updatedChild, err := keyStore.GetKeyByID(ctx, child.ID, tenant.ID)
+		updatedChild, err := getKey(t, keyStore, child.ID, tenant.ID)
 		require.NoError(t, err)
 		assert.Equal(t, model.KeyLifeCycleActive, updatedChild.LifeCycleState)
 		assert.Equal(t, model.KeyProcessingPending, updatedChild.KeyProcessingState.Status)
@@ -443,12 +443,12 @@ func TestActivateKey(t *testing.T) {
 		assertErrorDetails(t, proto.Code_ERROR_CODE_ABORT, err)
 
 		// verify neither key was modified
-		unchangedRoot, err := keyStore.GetKeyByID(ctx, root.ID, tenant.ID)
+		unchangedRoot, err := getKey(t, keyStore, root.ID, tenant.ID)
 		require.NoError(t, err)
 		assert.Equal(t, model.KeyLifeCycleDeactivated, unchangedRoot.LifeCycleState)
 		assert.Equal(t, model.KeyProcessingCompleted, unchangedRoot.KeyProcessingState.Status)
 
-		unchangedChild, err := keyStore.GetKeyByID(ctx, child.ID, tenant.ID)
+		unchangedChild, err := getKey(t, keyStore, child.ID, tenant.ID)
 		require.NoError(t, err)
 		assert.Equal(t, model.KeyLifeCyclePreActivation, unchangedChild.LifeCycleState)
 		assert.Equal(t, model.KeyProcessingCompleted, unchangedChild.KeyProcessingState.Status)
@@ -504,28 +504,28 @@ func TestActivateKey(t *testing.T) {
 		assert.NotEmpty(t, res.GetJobGroupId())
 
 		// verify branch A was activated (K0, K1a, K2a)
-		updatedK0, err := keyStore.GetKeyByID(ctx, k0.ID, tenant.ID)
+		updatedK0, err := getKey(t, keyStore, k0.ID, tenant.ID)
 		require.NoError(t, err)
 		assert.Equal(t, model.KeyLifeCycleActive, updatedK0.LifeCycleState)
 		assert.Equal(t, model.KeyProcessingPending, updatedK0.KeyProcessingState.Status)
 
-		updatedK1a, err := keyStore.GetKeyByID(ctx, k1a.ID, tenant.ID)
+		updatedK1a, err := getKey(t, keyStore, k1a.ID, tenant.ID)
 		require.NoError(t, err)
 		assert.Equal(t, model.KeyLifeCycleActive, updatedK1a.LifeCycleState)
 		assert.Equal(t, model.KeyProcessingPending, updatedK1a.KeyProcessingState.Status)
 
-		updatedK2a, err := keyStore.GetKeyByID(ctx, k2a.ID, tenant.ID)
+		updatedK2a, err := getKey(t, keyStore, k2a.ID, tenant.ID)
 		require.NoError(t, err)
 		assert.Equal(t, model.KeyLifeCycleActive, updatedK2a.LifeCycleState)
 		assert.Equal(t, model.KeyProcessingPending, updatedK2a.KeyProcessingState.Status)
 
 		// verify branch B was not modified (K1b, K2b)
-		unchangedK1b, err := keyStore.GetKeyByID(ctx, k1b.ID, tenant.ID)
+		unchangedK1b, err := getKey(t, keyStore, k1b.ID, tenant.ID)
 		require.NoError(t, err)
 		assert.Equal(t, model.KeyLifeCycleDeactivated, unchangedK1b.LifeCycleState)
 		assert.Equal(t, model.KeyProcessingCompleted, unchangedK1b.KeyProcessingState.Status)
 
-		unchangedK2b, err := keyStore.GetKeyByID(ctx, k2b.ID, tenant.ID)
+		unchangedK2b, err := getKey(t, keyStore, k2b.ID, tenant.ID)
 		require.NoError(t, err)
 		assert.Equal(t, model.KeyLifeCyclePreActivation, unchangedK2b.LifeCycleState)
 		assert.Equal(t, model.KeyProcessingCompleted, unchangedK2b.KeyProcessingState.Status)
@@ -588,7 +588,7 @@ func TestActivateKey(t *testing.T) {
 		require.NotNil(t, res)
 		assert.NotEmpty(t, res.GetJobGroupId())
 
-		updatedKey, err := keyStore.GetKeyByID(ctx, key.ID, tenant.ID)
+		updatedKey, err := getKey(t, keyStore, key.ID, tenant.ID)
 		require.NoError(t, err)
 		assert.Equal(t, model.KeyLifeCycleActive, updatedKey.LifeCycleState)
 		assert.Equal(t, model.KeyProcessingPending, updatedKey.KeyProcessingState.Status)
@@ -624,7 +624,7 @@ func TestActivateKey(t *testing.T) {
 		assert.NotEmpty(t, res.GetJobGroupId())
 
 		// verify the key state was updated
-		updatedKey, err := keyStore.GetKeyByID(ctx, key.ID, tenant.ID)
+		updatedKey, err := getKey(t, keyStore, key.ID, tenant.ID)
 		require.NoError(t, err)
 		assert.Equal(t, model.KeyLifeCycleActive, updatedKey.LifeCycleState)
 		assert.Equal(t, model.KeyProcessingPending, updatedKey.KeyProcessingState.Status)
@@ -678,18 +678,18 @@ func TestActivateKey(t *testing.T) {
 		assert.NotEmpty(t, res.GetJobGroupId())
 
 		// verify K0 and K1 are activated
-		updatedK0, err := keyStore.GetKeyByID(ctx, k0.ID, tenant.ID)
+		updatedK0, err := getKey(t, keyStore, k0.ID, tenant.ID)
 		require.NoError(t, err)
 		assert.Equal(t, model.KeyLifeCycleActive, updatedK0.LifeCycleState)
 		assert.Equal(t, model.KeyProcessingPending, updatedK0.KeyProcessingState.Status)
 
-		updatedK1, err := keyStore.GetKeyByID(ctx, k1.ID, tenant.ID)
+		updatedK1, err := getKey(t, keyStore, k1.ID, tenant.ID)
 		require.NoError(t, err)
 		assert.Equal(t, model.KeyLifeCycleActive, updatedK1.LifeCycleState)
 		assert.Equal(t, model.KeyProcessingPending, updatedK1.KeyProcessingState.Status)
 
 		// verify K2 was not activated (still deactivated)
-		updatedK2, err := keyStore.GetKeyByID(ctx, k2.ID, tenant.ID)
+		updatedK2, err := getKey(t, keyStore, k2.ID, tenant.ID)
 		require.NoError(t, err)
 		assert.Equal(t, model.KeyLifeCycleDeactivated, updatedK2.LifeCycleState)
 
@@ -749,17 +749,17 @@ func TestActivateKey(t *testing.T) {
 		assert.NotEmpty(t, res.GetJobGroupId())
 
 		// verify all 3 keys are activated
-		updatedK0, err := keyStore.GetKeyByID(ctx, k0.ID, tenant.ID)
+		updatedK0, err := getKey(t, keyStore, k0.ID, tenant.ID)
 		require.NoError(t, err)
 		assert.Equal(t, model.KeyLifeCycleActive, updatedK0.LifeCycleState)
 		assert.Equal(t, model.KeyProcessingPending, updatedK0.KeyProcessingState.Status)
 
-		updatedK1, err := keyStore.GetKeyByID(ctx, k1.ID, tenant.ID)
+		updatedK1, err := getKey(t, keyStore, k1.ID, tenant.ID)
 		require.NoError(t, err)
 		assert.Equal(t, model.KeyLifeCycleActive, updatedK1.LifeCycleState)
 		assert.Equal(t, model.KeyProcessingPending, updatedK1.KeyProcessingState.Status)
 
-		updatedK2, err := keyStore.GetKeyByID(ctx, k2.ID, tenant.ID)
+		updatedK2, err := getKey(t, keyStore, k2.ID, tenant.ID)
 		require.NoError(t, err)
 		assert.Equal(t, model.KeyLifeCycleActive, updatedK2.LifeCycleState)
 		assert.Equal(t, model.KeyProcessingPending, updatedK2.KeyProcessingState.Status)

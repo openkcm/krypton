@@ -442,7 +442,10 @@ func (s *KeyService) RotateKey(ctx context.Context, req *RotateKeyRequest) (*Rot
 }
 
 func (s *KeyService) GetKey(ctx context.Context, req *GetKeyRequest) (*GetKeyResponse, error) {
-	key, err := s.keyStore.GetKeyByID(ctx, req.GetId(), req.GetTenantId())
+	krs, err := s.keyStore.GetKey(ctx, store.GetKeyQuery{
+		KeyID:    req.GetId(),
+		TenantID: req.GetTenantId(),
+	})
 	if err != nil {
 		if errors.Is(err, store.ErrKeyNotFound) {
 			return nil, proto.ErrDetailsWithCode(
@@ -455,8 +458,9 @@ func (s *KeyService) GetKey(ctx context.Context, req *GetKeyRequest) (*GetKeyRes
 			proto.Code_ERROR_CODE_RETRY,
 		)
 	}
+	key := krs.Key
 
-	return &GetKeyResponse{Key: KeyToProto(*key)}, nil
+	return &GetKeyResponse{Key: KeyToProto(key)}, nil
 }
 
 func (s *KeyService) GetParentKeys(ctx context.Context, req *GetParentKeysRequest) (*GetParentKeysResponse, error) {

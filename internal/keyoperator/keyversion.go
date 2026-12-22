@@ -59,12 +59,17 @@ func InitKeyVersion(tenantID, keyID string) KeyVersionResolver {
 	)
 	return func(ctx context.Context, stores store.Stores) (model.KeyVersion, error) {
 		once.Do(func() {
-			var key *model.Key
-			key, err = stores.Keys.GetKeyByID(ctx, keyID, tenantID)
+			var krs store.GetKeyResult
+			krs, err = stores.Keys.GetKey(ctx, store.GetKeyQuery{
+				KeyID:    keyID,
+				TenantID: tenantID,
+			})
 			if err != nil {
 				err = fmt.Errorf("%w: %w", ErrGetKey, err)
 				return
 			}
+
+			key := krs.Key
 
 			var parentKeyVersion *int
 			if key.ParentID != nil {
@@ -150,10 +155,15 @@ func UpdateKeyVersionState(tenantID, keyID string, resolve KeyVersionResolver, t
 // after this point may orphan at most one unreferenced vault entry.
 func GenerateAndSealKeyMaterial(manager *keyprocessor.Manager, tenantID, keyID string, resolve KeyVersionResolver) store.TransactionFunc {
 	return func(ctx context.Context, stores store.Stores) error {
-		key, err := stores.Keys.GetKeyByID(ctx, keyID, tenantID)
+		krs, err := stores.Keys.GetKey(ctx, store.GetKeyQuery{
+			KeyID:    keyID,
+			TenantID: tenantID,
+		})
 		if err != nil {
 			return fmt.Errorf("%w: %w", ErrGetKey, err)
 		}
+		key := krs.Key
+
 		if key.ParentID == nil {
 			return nil
 		}
