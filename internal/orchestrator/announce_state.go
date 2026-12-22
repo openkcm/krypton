@@ -13,19 +13,19 @@ func newAnnounceState() *announceState {
 	return &announceState{}
 }
 
-func (r *announceState) withState(state model.KeyProcessingStatus) *announceState {
-	r.state = state
-	return r
+func (m *announceState) withState(state model.KeyProcessingStatus) *announceState {
+	m.state = state
+	return m
 }
 
-func (r *announceState) withErrorMessage(msg string) *announceState {
-	r.errMsg = msg
-	return r
+func (m *announceState) withErrorMessage(msg string) *announceState {
+	m.errMsg = msg
+	return m
 }
 
-func (r *announceState) isTerminalState() bool {
-	if r == nil {
+func (m *announceState) isTerminalState() bool {
+	if m == nil {
 		return false
 	}
-	return r.state != "" || r.errMsg != ""
+	return m.state != "" || m.errMsg != ""
 }

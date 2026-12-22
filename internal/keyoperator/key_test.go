@@ -24,7 +24,7 @@ type stubKeyStore struct {
 
 	createKey         func(ctx context.Context, key model.Key) error
 	getKeyByID        func(ctx context.Context, id, tenantID string) (*model.Key, error)
-	getKeyByName      func(ctx context.Context, q store.GetKeyByNameQuery) (*model.Key, error)
+	getKeyByName      func(ctx context.Context, q store.GetKeyQuery) (store.GetKeyResult, error)
 	updateKeyStates   func(ctx context.Context, q store.UpdateKeyStatesQuery) error
 	getDescendantKeys func(ctx context.Context, q store.GetDescendantKeysQuery) (store.GetDescendantKeysResult, error)
 }
@@ -37,7 +37,7 @@ func (s *stubKeyStore) GetKeyByID(ctx context.Context, id, tenantID string) (*mo
 	return s.getKeyByID(ctx, id, tenantID)
 }
 
-func (s *stubKeyStore) GetKeyByName(ctx context.Context, q store.GetKeyByNameQuery) (*model.Key, error) {
+func (s *stubKeyStore) GetKey(ctx context.Context, q store.GetKeyQuery) (store.GetKeyResult, error) {
 	return s.getKeyByName(ctx, q)
 }
 
@@ -266,11 +266,11 @@ func TestUpsertKey(t *testing.T) {
 				createKey: func(_ context.Context, _ model.Key) error {
 					return tc.createErr
 				},
-				getKeyByName: func(_ context.Context, _ store.GetKeyByNameQuery) (*model.Key, error) {
+				getKeyByName: func(_ context.Context, _ store.GetKeyQuery) (store.GetKeyResult, error) {
 					if tc.getKeyErr != nil {
-						return nil, tc.getKeyErr
+						return store.GetKeyResult{}, tc.getKeyErr
 					}
-					return tc.existing, nil
+					return store.GetKeyResult{Key: *tc.existing}, nil
 				},
 				updateKeyStates: func(_ context.Context, _ store.UpdateKeyStatesQuery) error {
 					return tc.updateErr
@@ -361,8 +361,8 @@ func TestUpsertKey_CASUsesExistingProcessingStatus(t *testing.T) {
 				createKey: func(_ context.Context, _ model.Key) error {
 					return store.ErrKeyInsertConflict
 				},
-				getKeyByName: func(_ context.Context, _ store.GetKeyByNameQuery) (*model.Key, error) {
-					return existing, nil
+				getKeyByName: func(_ context.Context, _ store.GetKeyQuery) (store.GetKeyResult, error) {
+					return store.GetKeyResult{Key: *existing}, nil
 				},
 				updateKeyStates: func(_ context.Context, q store.UpdateKeyStatesQuery) error {
 					capturedQuery = q

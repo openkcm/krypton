@@ -73,7 +73,7 @@ func TestApplyKeyAction(t *testing.T) {
 						TenantID:      tenantID,
 						KeyID:         nonExistentKeyID,
 						KeyFilters:    activateFilter,
-						Cascading:     tc.cascading,
+						IsCascading:   tc.cascading,
 						HandlerConfig: orchestrator.ActivateHandlerConfig(),
 					},
 				)
@@ -246,7 +246,7 @@ func TestApplyKeyAction(t *testing.T) {
 					TenantID:      tenantID,
 					KeyID:         root.ID,
 					KeyFilters:    activateFilter,
-					Cascading:     true,
+					IsCascading:   true,
 					HandlerConfig: orchestrator.ActivateHandlerConfig(),
 				},
 			)
@@ -282,7 +282,7 @@ func TestApplyKeyAction(t *testing.T) {
 					TenantID:      tenantID,
 					KeyID:         root.ID,
 					KeyFilters:    activateFilter,
-					Cascading:     true,
+					IsCascading:   true,
 					HandlerConfig: orchestrator.ActivateHandlerConfig(),
 				},
 			)
@@ -313,7 +313,7 @@ func TestApplyKeyAction(t *testing.T) {
 				TenantID:      tenantID,
 				KeyID:         root.ID,
 				KeyFilters:    activateFilter,
-				Cascading:     true,
+				IsCascading:   true,
 				HandlerConfig: orchestrator.ActivateHandlerConfig(),
 			},
 		)
@@ -438,7 +438,7 @@ func TestApplyKeyAction(t *testing.T) {
 					TenantID:      tenantID,
 					KeyID:         root.ID,
 					KeyFilters:    activateFilter,
-					Cascading:     true,
+					IsCascading:   true,
 					HandlerConfig: orchestrator.ActivateHandlerConfig(),
 				},
 			)
@@ -467,7 +467,7 @@ func TestApplyKeyAction(t *testing.T) {
 					TenantID:      tenantID,
 					KeyID:         root.ID,
 					KeyFilters:    activateFilter,
-					Cascading:     true,
+					IsCascading:   true,
 					HandlerConfig: orchestrator.ActivateHandlerConfig(),
 				},
 			)
@@ -514,7 +514,7 @@ func TestApplyKeyAction_CascadingMultiLayerAllIncluded(t *testing.T) {
 				TenantID:      tenantID,
 				KeyID:         root.ID,
 				KeyFilters:    activateFilter,
-				Cascading:     true,
+				IsCascading:   true,
 				HandlerConfig: orchestrator.ActivateHandlerConfig(),
 			},
 		)
@@ -557,7 +557,7 @@ func TestApplyKeyAction_CascadingMultiLayerAllIncluded(t *testing.T) {
 				TenantID:      tenantID,
 				KeyID:         root.ID,
 				KeyFilters:    activateFilter,
-				Cascading:     true,
+				IsCascading:   true,
 				HandlerConfig: orchestrator.ActivateHandlerConfig(),
 				BottomUp:      true,
 			},
@@ -598,7 +598,7 @@ func TestApplyKeyAction_CascadingMultiLayerAllIncluded(t *testing.T) {
 				TenantID:      tenantID,
 				KeyID:         root.ID,
 				KeyFilters:    activateFilter,
-				Cascading:     true,
+				IsCascading:   true,
 				HandlerConfig: orchestrator.ActivateHandlerConfig(),
 			},
 		)
@@ -647,7 +647,7 @@ func TestApplyKeyAction_CascadingMultiLayerAllIncluded(t *testing.T) {
 				TenantID:      tenantID,
 				KeyID:         root.ID,
 				KeyFilters:    activateFilter,
-				Cascading:     true,
+				IsCascading:   true,
 				HandlerConfig: orchestrator.ActivateHandlerConfig(),
 			},
 		)
@@ -697,7 +697,7 @@ func TestApplyKeyAction_CascadingMultiLayerAllIncluded(t *testing.T) {
 				TenantID:      tenantID,
 				KeyID:         root.ID,
 				KeyFilters:    activateFilter,
-				Cascading:     true,
+				IsCascading:   true,
 				HandlerConfig: orchestrator.ActivateHandlerConfig(),
 			},
 		)
@@ -741,7 +741,7 @@ func TestApplyKeyAction_CascadingMultiLayerAllIncluded(t *testing.T) {
 				TenantID:      tenantID,
 				KeyID:         root.ID,
 				KeyFilters:    activateFilter,
-				Cascading:     true,
+				IsCascading:   true,
 				HandlerConfig: orchestrator.ActivateHandlerConfig(),
 			},
 		)
@@ -777,7 +777,7 @@ func TestApplyKeyAction_CascadingMultiLayerAllIncluded(t *testing.T) {
 				TenantID:      tenantID,
 				KeyID:         root.ID,
 				KeyFilters:    activateFilter,
-				Cascading:     true,
+				IsCascading:   true,
 				HandlerConfig: orchestrator.ActivateHandlerConfig(),
 			},
 		)
@@ -821,7 +821,7 @@ func TestApplyKeyAction_Rotation(t *testing.T) {
 					LifeCycleState: model.KeyLifeCycleActive,
 					Status:         []model.KeyProcessingStatus{model.KeyProcessingCompleted},
 				}},
-				Cascading:     cascading,
+				IsCascading:   cascading,
 				HandlerConfig: orchestrator.RotateHandlerConfig(),
 			}
 			group, err := orchestrator.ApplyKeyAction(t.Context(), store.Stores{Keys: ks}, &stubPreparer{}, action)

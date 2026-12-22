@@ -28,7 +28,8 @@ type ValidationError struct {
 
 type KeyIdentifierInput struct {
 	TenantID string
-	KeyID    string
+	ID       string
+	Name     string
 }
 
 func isValidUUID(id string) bool {

@@ -126,10 +126,13 @@ func ValidateKeyAnnounceRequest(input AnnounceInput, cfg config.RootConfig) erro
 // ValidateKeyRequest verifies that the tenant and key IDs of a
 // request are valid UUIDs.
 func ValidateKeyRequest(input KeyIdentifierInput) error {
-	switch {
-	case !isValidUUID(input.TenantID):
+	if !isValidUUID(input.TenantID) {
 		return ErrInvalidTenantID
-	case !isValidUUID(input.KeyID):
+	}
+	if input.Name == "" && input.ID == "" {
+		return errors.Join(ErrInvalidKeyID, ErrEmptyName)
+	}
+	if input.ID != "" && !isValidUUID(input.ID) {
 		return ErrInvalidKeyID
 	}
 	return nil
@@ -177,17 +180,18 @@ func ValidateKeyUsage(tenantID, keyID string, usage spec.KeyUsage) store.Transac
 
 // ValidateKeyParents returns a transaction step that verifies every strict
 // ancestor of the target key is active and has completed processing.
-func ValidateKeyParents(tenantID, keyID string) store.TransactionFunc {
+func ValidateKeyParents(tenantID, keyID, keyName string) store.TransactionFunc {
 	return func(ctx context.Context, stores store.Stores) error {
 		parents, err := stores.Keys.GetParentKeys(ctx, store.GetParentKeysQuery{
 			TenantID: tenantID,
 			KeyID:    keyID,
+			KeyName:  keyName,
 		})
 		if err != nil {
 			return err
 		}
 		for _, parent := range parents.Keys {
-			if parent.ID == keyID {
+			if parent.ID == keyID || parent.Name == keyName {
 				continue
 			}
 			if parent.LifeCycleState != model.KeyLifeCycleActive ||
@@ -201,13 +205,17 @@ func ValidateKeyParents(tenantID, keyID string) store.TransactionFunc {
 
 // ValidateKeyRotatable returns a transaction step that rejects keys whose
 // material cannot be rotated by krypton, such as root keys.
-func ValidateKeyRotatable(tenantID, keyID string, h spec.KeyHierarchy) store.TransactionFunc {
+func ValidateKeyRotatable(tenantID, keyID, keyName string, h spec.KeyHierarchy) store.TransactionFunc {
 	return func(ctx context.Context, stores store.Stores) error {
-		key, err := stores.Keys.GetKeyByID(ctx, keyID, tenantID)
+		krs, err := stores.Keys.GetKey(ctx, store.GetKeyQuery{
+			TenantID: tenantID,
+			KeyID:    keyID,
+			KeyName:  keyName,
+		})
 		if err != nil {
 			return err
 		}
-		keySpec, ok := h.FindKeySpec(key.Kind)
+		keySpec, ok := h.FindKeySpec(krs.Key.Kind)
 		if !ok {
 			return ErrInvalidKeyKind
 		}
@@ -220,11 +228,23 @@ func ValidateKeyRotatable(tenantID, keyID string, h spec.KeyHierarchy) store.Tra
 
 // ValidateKeyHasMaterial returns a transaction step that verifies the key has
 // at least one usable key version, so that rotation replaces existing material.
-func ValidateKeyHasMaterial(tenantID, keyID string) store.TransactionFunc {
+func ValidateKeyHasMaterial(tenantID, keyID, keyName string) store.TransactionFunc {
 	return func(ctx context.Context, stores store.Stores) error {
+		kid := keyID
+		if keyID == "" {
+			krs, err := stores.Keys.GetKey(ctx, store.GetKeyQuery{
+				TenantID: tenantID,
+				KeyID:    keyID,
+				KeyName:  keyName,
+			})
+			if err != nil {
+				return err
+			}
+			kid = krs.Key.ID
+		}
 		result, err := stores.KeyVersions.ListKeyVersions(ctx, store.ListKeyVersionsQuery{
 			TenantID:        tenantID,
-			KeyID:           keyID,
+			KeyID:           kid,
 			ProcessingState: model.KeyVersionUsable,
 			Limit:           1,
 		})

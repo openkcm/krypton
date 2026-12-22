@@ -75,25 +75,69 @@ func (ks *KeyStore) GetKeyByID(ctx context.Context, id, tenantID string) (*model
 	return scanKey(row)
 }
 
-func (ks *KeyStore) GetKeyByName(ctx context.Context, query store.GetKeyByNameQuery) (*model.Key, error) {
-	stmt := `
+func (ks *KeyStore) GetKey(ctx context.Context, query store.GetKeyQuery) (store.GetKeyResult, error) {
+	err := query.Validate()
+	if err != nil {
+		return store.GetKeyResult{}, err
+	}
+
+	var stmt strings.Builder
+	args := make([]any, 0, 3)
+	addParams := func(vals any) int {
+		args = append(args, vals)
+		return len(args)
+	}
+
+	fmt.Fprintf(&stmt, `
 		SELECT id, tenant_id, kind, name, parent_id, managed_by, labels, life_cycle_state, processing_status, processing_job_id, created_at, updated_at
 		FROM keys
-		WHERE tenant_id = $1 AND name = $2
-	`
-	row := ks.db.QueryRowContext(ctx, stmt, query.TenantID, query.Name)
+		WHERE tenant_id = $%d 
+	`, addParams(query.TenantID))
 
-	return scanKey(row)
+	if query.KeyID != "" {
+		fmt.Fprintf(&stmt, " AND id = $%d", addParams(query.KeyID))
+	}
+	if query.KeyName != "" {
+		fmt.Fprintf(&stmt, " AND name = $%d", addParams(query.KeyName))
+	}
+	row := ks.db.QueryRowContext(ctx, stmt.String(), args...)
+
+	k, err := scanKey(row)
+	if err != nil {
+		return store.GetKeyResult{}, err
+	}
+	return store.GetKeyResult{Key: *k}, nil
 }
 
 // GetParentKeys returns the key and its ancestors, ordered from root to key.
 func (ks *KeyStore) GetParentKeys(ctx context.Context, query store.GetParentKeysQuery) (store.GetParentKeysResult, error) {
-	stmt := `
+	err := query.Validate()
+	if err != nil {
+		return store.GetParentKeysResult{}, err
+	}
+
+	var stmt strings.Builder
+	params := make([]any, 0, 3)
+	addParams := func(vals any) int {
+		params = append(params, vals)
+		return len(params)
+	}
+
+	fmt.Fprintf(&stmt, `
 		WITH RECURSIVE key_chain AS (
 			SELECT id, tenant_id, kind, name, parent_id, managed_by, labels, life_cycle_state, processing_status, processing_job_id, created_at, updated_at, 0 AS depth
 			FROM keys
-			WHERE id = $1 AND tenant_id = $2
+			WHERE tenant_id = $%d`, addParams(query.TenantID))
 
+	if query.KeyID != "" {
+		fmt.Fprintf(&stmt, " AND id = $%d", addParams(query.KeyID))
+	}
+
+	if query.KeyName != "" {
+		fmt.Fprintf(&stmt, " AND name = $%d", addParams(query.KeyName))
+	}
+
+	stmt.WriteString(`
 			UNION ALL
 
 			SELECT k.id, k.tenant_id, k.kind, k.name, k.parent_id, k.managed_by, k.labels, k.life_cycle_state, k.processing_status, k.processing_job_id, k.created_at, k.updated_at, kc.depth + 1
@@ -103,9 +147,9 @@ func (ks *KeyStore) GetParentKeys(ctx context.Context, query store.GetParentKeys
 		SELECT id, tenant_id, kind, name, parent_id, managed_by, labels, life_cycle_state, processing_status, processing_job_id, created_at, updated_at
 		FROM key_chain
 		ORDER BY depth DESC
-	`
+	`)
 
-	rows, err := ks.db.QueryContext(ctx, stmt, query.KeyID, query.TenantID)
+	rows, err := ks.db.QueryContext(ctx, stmt.String(), params...)
 	if err != nil {
 		return store.GetParentKeysResult{}, err
 	}
@@ -139,17 +183,30 @@ func (ks *KeyStore) GetDescendantKeys(ctx context.Context, query store.GetDescen
 		return store.GetDescendantKeysResult{}, err
 	}
 
-	args := []any{query.KeyID, query.TenantID}
-	anchorFilter := keyFilterClause(query.Filters, "", &args)
-	recursiveFilter := keyFilterClause(query.Filters, "k.", &args)
+	args := make([]any, 0, 5)
+	addParams := func(vals any) int {
+		args = append(args, vals)
+		return len(args)
+	}
 
 	var sb strings.Builder
 	sb.WriteString(`WITH RECURSIVE key_tree AS (`)
 
 	// Anchor: select the root key.
-	sb.WriteString(`SELECT id, tenant_id, kind, name, parent_id, managed_by, labels, life_cycle_state, processing_status, processing_job_id, created_at, updated_at, 0 AS depth 
+	fmt.Fprintf(&sb, `SELECT id, tenant_id, kind, name, parent_id, managed_by, labels, life_cycle_state, processing_status, processing_job_id, created_at, updated_at, 0 AS depth 
 		FROM keys 
-		WHERE id = $1 AND tenant_id = $2`)
+		WHERE tenant_id = $%d`, addParams(query.TenantID))
+
+	if query.KeyID != "" {
+		fmt.Fprintf(&sb, " AND id = $%d", addParams(query.KeyID))
+	}
+
+	if query.KeyName != "" {
+		fmt.Fprintf(&sb, " AND name = $%d", addParams(query.KeyName))
+	}
+
+	anchorFilter := keyFilterClause(query.Filters, "", &args)
+	recursiveFilter := keyFilterClause(query.Filters, "k.", &args)
 	sb.WriteString(anchorFilter)
 
 	sb.WriteString(` UNION ALL `)

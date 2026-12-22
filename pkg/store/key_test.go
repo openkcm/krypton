@@ -1,10 +1,11 @@
 package store_test
 
 import (
+	"strings"
 	"testing"
 	"uuid"
 
-	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/openkcm/krypton/pkg/model"
 	"github.com/openkcm/krypton/pkg/store"
@@ -20,6 +21,17 @@ func TestValidateGetDescendantKeysQuery(t *testing.T) {
 			name: "should fail when KeyID is empty",
 			subj: store.GetDescendantKeysQuery{
 				KeyID:    "",
+				TenantID: uuid.New().String(),
+				Filters:  []store.KeyFilter{},
+			},
+			expErr: store.ErrInvalidQuery,
+		},
+
+		{
+			name: "should fail when KeyID and KeyName is empty",
+			subj: store.GetDescendantKeysQuery{
+				KeyID:    "",
+				KeyName:  "",
 				TenantID: uuid.New().String(),
 				Filters:  []store.KeyFilter{},
 			},
@@ -250,7 +262,146 @@ func TestValidateGetDescendantKeysQuery(t *testing.T) {
 			err := tt.subj.Validate()
 
 			// then
-			assert.ErrorIs(t, err, tt.expErr)
+			require.ErrorIs(t, err, tt.expErr)
+		})
+	}
+}
+
+func TestValidateGetParentKeysQuery(t *testing.T) {
+	tts := []struct {
+		name   string
+		subj   store.GetParentKeysQuery
+		expErr error
+	}{
+		{
+			name: "should fail when TenantID is empty",
+			subj: store.GetParentKeysQuery{
+				TenantID: "",
+				KeyName:  "my-key",
+			},
+			expErr: store.ErrInvalidQuery,
+		},
+		{
+			name: "should fail when both KeyID and KeyName are empty",
+			subj: store.GetParentKeysQuery{
+				TenantID: uuid.New().String(),
+				KeyID:    "",
+				KeyName:  "",
+			},
+			expErr: store.ErrInvalidQuery,
+		},
+		{
+			name: "should fail when KeyID is not a valid UUID",
+			subj: store.GetParentKeysQuery{
+				TenantID: uuid.New().String(),
+				KeyID:    "invalid-uuid",
+				KeyName:  "",
+			},
+			expErr: store.ErrInvalidQuery,
+		},
+		{
+			name: "should succeed when KeyName is provided",
+			subj: store.GetParentKeysQuery{
+				TenantID: uuid.New().String(),
+				KeyID:    "",
+				KeyName:  "my-key",
+			},
+			expErr: nil,
+		},
+		{
+			name: "should succeed when KeyID is valid UUID",
+			subj: store.GetParentKeysQuery{
+				TenantID: uuid.New().String(),
+				KeyID:    uuid.New().String(),
+				KeyName:  "",
+			},
+			expErr: nil,
+		},
+		{
+			name: "should fail when KeyID has no hyphens",
+			subj: store.GetParentKeysQuery{
+				TenantID: uuid.New().String(),
+				KeyID:    strings.ReplaceAll(uuid.New().String(), "-", ""),
+				KeyName:  "",
+			},
+			expErr: store.ErrInvalidQuery,
+		},
+	}
+
+	for _, tt := range tts {
+		t.Run(tt.name, func(t *testing.T) {
+			// given
+
+			// when
+			err := tt.subj.Validate()
+
+			// then
+			require.ErrorIs(t, err, tt.expErr)
+		})
+	}
+}
+
+func TestValidateGetKeyByNameQuery(t *testing.T) {
+	tts := []struct {
+		name   string
+		subj   store.GetKeyQuery
+		expErr error
+	}{
+		{
+			name: "should fail when TenantID is empty",
+			subj: store.GetKeyQuery{
+				TenantID: "",
+				KeyName:  "my-key",
+			},
+			expErr: store.ErrInvalidQuery,
+		},
+		{
+			name: "should fail when both KeyID and KeyName are empty",
+			subj: store.GetKeyQuery{
+				TenantID: uuid.New().String(),
+				KeyID:    "",
+				KeyName:  "",
+			},
+			expErr: store.ErrInvalidQuery,
+		},
+		{
+			name: "should fail when KeyID is not a valid UUID",
+			subj: store.GetKeyQuery{
+				TenantID: uuid.New().String(),
+				KeyID:    "invalid-uuid",
+				KeyName:  "",
+			},
+			expErr: store.ErrInvalidQuery,
+		},
+		{
+			name: "should succeed when KeyName is provided",
+			subj: store.GetKeyQuery{
+				TenantID: uuid.New().String(),
+				KeyID:    "",
+				KeyName:  "my-key",
+			},
+			expErr: nil,
+		},
+		{
+			name: "should succeed when KeyID is valid UUID",
+			subj: store.GetKeyQuery{
+				TenantID: uuid.New().String(),
+				KeyID:    uuid.New().String(),
+				KeyName:  "",
+			},
+			expErr: nil,
+		},
+	}
+
+	for _, tt := range tts {
+		t.Run(tt.name, func(t *testing.T) {
+			// given
+
+			// when
+			err := tt.subj.Validate()
+
+			// then
+			require.ErrorIs(t, err, tt.expErr)
 		})
 	}
 }

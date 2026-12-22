@@ -334,7 +334,7 @@ func TestSuspendKey_RegionLevel(t *testing.T) {
 		assertKeyStateAndStatus(t, kCli, tenantID, k2euID, model.KeyLifeCyclePreActivation, model.KeyProcessingCompleted)
 
 		_, err := kCli.SuspendKey(t.Context(), &keys.SuspendKeyRequest{
-			Id:        k1rootID,
+			Key:       &keys.SuspendKeyRequest_Id{Id: k1rootID},
 			TenantId:  tenantID,
 			Cascading: false,
 		})
@@ -388,7 +388,7 @@ func TestSuspendKey_RegionLevel(t *testing.T) {
 		assertKeyStateAndStatus(t, kCli, tenantID, k2euID, model.KeyLifeCycleDeactivated, model.KeyProcessingCompleted)
 
 		_, err := kCli.SuspendKey(t.Context(), &keys.SuspendKeyRequest{
-			Id:        k1rootID,
+			Key:       &keys.SuspendKeyRequest_Id{Id: k1rootID},
 			TenantId:  tenantID,
 			Cascading: false,
 		})
@@ -442,7 +442,7 @@ func TestSuspendKey_RegionLevel(t *testing.T) {
 		assertKeyStateAndStatus(t, kCli, tenantID, k2euID, model.KeyLifeCycleCompromised, model.KeyProcessingCompleted)
 
 		_, err := kCli.SuspendKey(t.Context(), &keys.SuspendKeyRequest{
-			Id:        k1KeyID,
+			Key:       &keys.SuspendKeyRequest_Id{Id: k1KeyID},
 			TenantId:  tenantID,
 			Cascading: false,
 		})
@@ -465,7 +465,7 @@ func TestSuspendKey_RegionLevel(t *testing.T) {
 
 		// suspending an unknown key should fail
 		_, err := kCli.SuspendKey(t.Context(), &keys.SuspendKeyRequest{
-			Id:        uuid.New().String(),
+			Key:       &keys.SuspendKeyRequest_Id{Id: uuid.New().String()},
 			TenantId:  tenantID,
 			Cascading: false,
 		})
@@ -485,11 +485,63 @@ func TestSuspendKey_RegionLevel(t *testing.T) {
 
 		// suspending with unknown tenantID should fail
 		_, err := kCli.SuspendKey(t.Context(), &keys.SuspendKeyRequest{
-			Id:        k1rootID,
+			Key:       &keys.SuspendKeyRequest_Id{Id: k1rootID},
 			TenantId:  uuid.New().String(),
 			Cascading: false,
 		})
 		assert.Error(t, err, "expected error when suspending unknown key")
+	})
+
+	t.Run("should fail without key identifier via cli", func(t *testing.T) {
+		t.Parallel()
+		out := runCliExpectError(t, homeDir, "suspend", "key", "--tenant-id", tenantID, "--server", "localhost:"+rootsrv.listener.port)
+		assert.Contains(t, out, "at least one of the flags in the group [key-id name] is required")
+	})
+
+	t.Run("should fail with both key-id and name via cli", func(t *testing.T) {
+		t.Parallel()
+		out := runCliExpectError(t, homeDir, "suspend", "key", "--tenant-id", tenantID, "--key-id", uuid.New().String(), "--name", "some-name", "--server", "localhost:"+rootsrv.listener.port)
+		assert.Contains(t, out, "if any flags in the group [key-id name] are set none of the others can be")
+	})
+
+	t.Run("should suspend key by name via gRPC", func(t *testing.T) {
+		t.Parallel()
+		k1Name := keyName(regionRoot)
+		k1ID := announceKey(t, kCli, &keys.AnnounceKeyRequest{
+			TenantId: tenantID,
+			Kind:     "K1",
+			Name:     k1Name,
+			ParentId: k0rootID,
+		})
+		assertKeyStateAndStatus(t, kCli, tenantID, k1ID, model.KeyLifeCyclePreActivation, model.KeyProcessingCompleted)
+
+		jobID := activateKey(t, kCli, tenantID, k1ID, false)
+		isJobFinished(t, aCli, jobID)
+		assertKeyStateAndStatus(t, kCli, tenantID, k1ID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
+
+		jobID = suspendKeyByName(t, kCli, tenantID, k1Name, false)
+		isJobFinished(t, aCli, jobID)
+		assertKeyStateAndStatus(t, kCli, tenantID, k1ID, model.KeyLifeCycleSuspended, model.KeyProcessingCompleted)
+	})
+
+	t.Run("should suspend key by name via cli", func(t *testing.T) {
+		t.Parallel()
+		k1Name := keyName(regionRoot)
+		k1ID := announceKey(t, kCli, &keys.AnnounceKeyRequest{
+			TenantId: tenantID,
+			Kind:     "K1",
+			Name:     k1Name,
+			ParentId: k0rootID,
+		})
+		assertKeyStateAndStatus(t, kCli, tenantID, k1ID, model.KeyLifeCyclePreActivation, model.KeyProcessingCompleted)
+
+		jobID := activateKey(t, kCli, tenantID, k1ID, false)
+		isJobFinished(t, aCli, jobID)
+		assertKeyStateAndStatus(t, kCli, tenantID, k1ID, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
+
+		jobID = suspendKeyByNameCli(t, homeDir, rootsrv.listener.port, tenantID, k1Name, false)
+		isJobFinished(t, aCli, jobID)
+		assertKeyStateAndStatus(t, kCli, tenantID, k1ID, model.KeyLifeCycleSuspended, model.KeyProcessingCompleted)
 	})
 }
 

@@ -53,13 +53,15 @@ func (s *Service) ListKeyVersions(ctx context.Context, req *ListKeyVersionsReque
 }
 
 func (s *Service) fetchKey(ctx context.Context, req *ListKeyVersionsRequest) (*model.Key, error) {
-	if name := req.GetName(); name != "" {
-		return s.keys.GetKeyByName(ctx, store.GetKeyByNameQuery{
-			TenantID: req.GetTenantId(),
-			Name:     name,
-		})
+	res, err := s.keys.GetKey(ctx, store.GetKeyQuery{
+		TenantID: req.GetTenantId(),
+		KeyName:  req.GetName(),
+		KeyID:    req.GetKeyId(),
+	})
+	if err != nil {
+		return nil, err
 	}
-	return s.keys.GetKeyByID(ctx, req.GetKeyId(), req.GetTenantId())
+	return &res.Key, nil
 }
 
 func validateListRequest(req *ListKeyVersionsRequest) error {

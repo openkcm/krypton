@@ -114,7 +114,7 @@ func TestCreateKey(t *testing.T) {
 	})
 }
 
-func TestGetKey(t *testing.T) {
+func TestGetKeyByID(t *testing.T) {
 	ctx := t.Context()
 	db, err := sql.Open("postgres", pgConnStr)
 	require.NoError(t, err)
@@ -300,7 +300,7 @@ func TestCreateKey_DuplicateName(t *testing.T) {
 	assert.ErrorIs(t, err, store.ErrKeyInsertConflict)
 }
 
-func TestGetKeyByName(t *testing.T) {
+func TestGetKey(t *testing.T) {
 	ctx := t.Context()
 	db, err := sql.Open("postgres", pgConnStr)
 	require.NoError(t, err)
@@ -313,26 +313,96 @@ func TestGetKeyByName(t *testing.T) {
 
 	tenant := createTenant(t, tenantStore)
 
-	t.Run("should get key by name", func(t *testing.T) {
+	t.Run("should get key by name only", func(t *testing.T) {
 		key := model.NewKey(tenant.ID, "named-key", "K0", nil, "root", nil)
 		require.NoError(t, keyStore.CreateKey(ctx, key))
 
-		got, err := keyStore.GetKeyByName(ctx, store.GetKeyByNameQuery{TenantID: tenant.ID, Name: "named-key"})
+		got, err := keyStore.GetKey(ctx, store.GetKeyQuery{TenantID: tenant.ID, KeyName: "named-key"})
 		require.NoError(t, err)
-		assert.Equal(t, key.ID, got.ID)
-		assert.Equal(t, "named-key", got.Name)
+		assert.Equal(t, key.ID, got.Key.ID)
+		assert.Equal(t, "named-key", got.Key.Name)
 	})
 
-	t.Run("should return not found for unknown name", func(t *testing.T) {
-		_, err := keyStore.GetKeyByName(ctx, store.GetKeyByNameQuery{TenantID: tenant.ID, Name: "missing"})
+	t.Run("should get key by KeyID only", func(t *testing.T) {
+		key := model.NewKey(tenant.ID, "id-key", "K0", nil, "root", nil)
+		require.NoError(t, keyStore.CreateKey(ctx, key))
+
+		got, err := keyStore.GetKey(ctx, store.GetKeyQuery{TenantID: tenant.ID, KeyID: key.ID})
+		require.NoError(t, err)
+		assert.Equal(t, key.ID, got.Key.ID)
+		assert.Equal(t, "id-key", got.Key.Name)
+	})
+
+	t.Run("should get key by both KeyID and KeyName", func(t *testing.T) {
+		key := model.NewKey(tenant.ID, "combined-key", "K0", nil, "root", nil)
+		require.NoError(t, keyStore.CreateKey(ctx, key))
+
+		got, err := keyStore.GetKey(ctx, store.GetKeyQuery{
+			TenantID: tenant.ID,
+			KeyID:    key.ID,
+			KeyName:  key.Name,
+		})
+		require.NoError(t, err)
+		assert.Equal(t, key.ID, got.Key.ID)
+		assert.Equal(t, "combined-key", got.Key.Name)
+	})
+
+	t.Run("should return not found when KeyName mismatches", func(t *testing.T) {
+		key := model.NewKey(tenant.ID, "exact-key", "K0", nil, "root", nil)
+		require.NoError(t, keyStore.CreateKey(ctx, key))
+
+		_, err := keyStore.GetKey(ctx, store.GetKeyQuery{
+			TenantID: tenant.ID,
+			KeyID:    key.ID,
+			KeyName:  "wrong-name",
+		})
 		assert.ErrorIs(t, err, store.ErrKeyNotFound)
 	})
 
-	t.Run("should return not found for wrong tenant", func(t *testing.T) {
-		key := model.NewKey(tenant.ID, "tenant-scoped", "K0", nil, "root", nil)
+	t.Run("should return not found when KeyID mismatches", func(t *testing.T) {
+		key := model.NewKey(tenant.ID, "mismatch-key", "K0", nil, "root", nil)
 		require.NoError(t, keyStore.CreateKey(ctx, key))
 
-		_, err := keyStore.GetKeyByName(ctx, store.GetKeyByNameQuery{TenantID: uuid.New().String(), Name: "tenant-scoped"})
+		_, err := keyStore.GetKey(ctx, store.GetKeyQuery{
+			TenantID: tenant.ID,
+			KeyID:    uuid.New().String(),
+			KeyName:  key.Name,
+		})
+		assert.ErrorIs(t, err, store.ErrKeyNotFound)
+	})
+
+	t.Run("should not find key in different tenant", func(t *testing.T) {
+		key := model.NewKey(tenant.ID, "tenant-key", "K0", nil, "root", nil)
+		require.NoError(t, keyStore.CreateKey(ctx, key))
+
+		_, err := keyStore.GetKey(ctx, store.GetKeyQuery{
+			TenantID: uuid.New().String(),
+			KeyName:  key.Name,
+		})
+		assert.ErrorIs(t, err, store.ErrKeyNotFound)
+	})
+
+	t.Run("should not return other tenant's key with same name", func(t *testing.T) {
+		tenant2 := createTenant(t, tenantStore)
+
+		// Create same key name in two different tenants
+		key1 := model.NewKey(tenant.ID, "shared-name", "K0", nil, "root", nil)
+		key2 := model.NewKey(tenant2.ID, "shared-name", "K0", nil, "root", nil)
+		require.NoError(t, keyStore.CreateKey(ctx, key1))
+		require.NoError(t, keyStore.CreateKey(ctx, key2))
+
+		// Query tenant1's key
+		got, err := keyStore.GetKey(ctx, store.GetKeyQuery{
+			TenantID: tenant.ID,
+			KeyName:  "shared-name",
+		})
+		require.NoError(t, err)
+		// Must return tenant1's key, NOT tenant2's
+		assert.Equal(t, key1.ID, got.Key.ID)
+	})
+
+	t.Run("should return not found for unknown name", func(t *testing.T) {
+		_, err := keyStore.GetKey(ctx, store.GetKeyQuery{TenantID: tenant.ID, KeyName: "missing"})
 		assert.ErrorIs(t, err, store.ErrKeyNotFound)
 	})
 }
@@ -419,6 +489,80 @@ func TestGetParentKeys(t *testing.T) {
 		assert.ErrorIs(t, err, store.ErrKeyNotFound)
 	})
 
+	t.Run("should fetch the parents on name query", func(t *testing.T) {
+		// given
+		query := store.GetParentKeysQuery{KeyName: h.e.Name, TenantID: h.tenant.ID}
+
+		// when
+		result, err := keyStore.GetParentKeys(ctx, query)
+
+		// then
+		require.NoError(t, err)
+		require.Len(t, result.Keys, 3)
+		assert.Equal(t, h.root.ID, result.Keys[0].ID) // A
+		assert.Equal(t, h.b.ID, result.Keys[1].ID)    // B
+		assert.Equal(t, h.e.ID, result.Keys[2].ID)    // E
+	})
+
+	t.Run("should fetch the parents on name and ID", func(t *testing.T) {
+		// given
+		query := store.GetParentKeysQuery{KeyName: h.e.Name, KeyID: h.e.ID, TenantID: h.tenant.ID}
+
+		// when
+		result, err := keyStore.GetParentKeys(ctx, query)
+
+		// then
+		require.NoError(t, err)
+		require.Len(t, result.Keys, 3)
+		assert.Equal(t, h.root.ID, result.Keys[0].ID) // A
+		assert.Equal(t, h.b.ID, result.Keys[1].ID)    // B
+		assert.Equal(t, h.e.ID, result.Keys[2].ID)    // E
+	})
+
+	t.Run("should  return not found if name is wrong", func(t *testing.T) {
+		// given
+		query := store.GetParentKeysQuery{KeyName: "unknown", TenantID: h.tenant.ID}
+
+		// when
+		_, err := keyStore.GetParentKeys(ctx, query)
+
+		// then
+		assert.ErrorIs(t, err, store.ErrKeyNotFound)
+	})
+
+	t.Run("should  return not found if name is wrong and keyID is correct", func(t *testing.T) {
+		// given
+		query := store.GetParentKeysQuery{KeyName: "unknown", TenantID: h.tenant.ID, KeyID: h.e.ID}
+
+		// when
+		_, err := keyStore.GetParentKeys(ctx, query)
+
+		// then
+		assert.ErrorIs(t, err, store.ErrKeyNotFound)
+	})
+
+	t.Run("should return error if the tenantID is empty", func(t *testing.T) {
+		// given
+		query := store.GetParentKeysQuery{KeyName: "unknown", TenantID: "", KeyID: h.e.ID}
+
+		// when
+		_, err := keyStore.GetParentKeys(ctx, query)
+
+		// then
+		assert.ErrorIs(t, err, store.ErrInvalidQuery)
+	})
+
+	t.Run("should return error if the keyID and keyName is empty", func(t *testing.T) {
+		// given
+		query := store.GetParentKeysQuery{KeyName: "", TenantID: h.tenant.ID, KeyID: ""}
+
+		// when
+		_, err := keyStore.GetParentKeys(ctx, query)
+
+		// then
+		assert.ErrorIs(t, err, store.ErrInvalidQuery)
+	})
+
 	t.Run("should return not found for wrong tenant", func(t *testing.T) {
 		// given
 		query := store.GetParentKeysQuery{KeyID: h.h.ID, TenantID: uuid.New().String()}
@@ -488,9 +632,65 @@ func TestGetDescendantKeys(t *testing.T) {
 		assert.Equal(t, 4, depth) // 4 levels total (depth 0-3)
 	})
 
-	t.Run("should get tree for intermediate node", func(t *testing.T) {
+	t.Run("should get tree for intermediate node by ID", func(t *testing.T) {
 		// given
 		query := store.GetDescendantKeysQuery{KeyID: k.c.ID, TenantID: k.tenant.ID}
+
+		// when
+		result, err := keyStore.GetDescendantKeys(ctx, query)
+
+		// then
+		require.NoError(t, err)
+		depth := 0
+		for layer := range result.KeyTree.IterKeysByLayerAsc() {
+			switch depth {
+			case 0:
+				require.Len(t, layer, 1)             // depth 0: C
+				assert.Equal(t, k.c.ID, layer[0].ID) // C
+			case 1:
+				require.Len(t, layer, 2)             // depth 1: F, G
+				assert.Equal(t, k.f.ID, layer[0].ID) // F
+				assert.Equal(t, k.g.ID, layer[1].ID) // G
+			case 2:
+				require.Len(t, layer, 1)             // depth 2: H
+				assert.Equal(t, k.h.ID, layer[0].ID) // H
+			}
+			depth++
+		}
+		require.Equal(t, 3, depth) // 3 depth levels below C including itself
+	})
+
+	t.Run("should get tree for intermediate node by Name", func(t *testing.T) {
+		// given
+		query := store.GetDescendantKeysQuery{KeyName: k.c.Name, TenantID: k.tenant.ID}
+
+		// when
+		result, err := keyStore.GetDescendantKeys(ctx, query)
+
+		// then
+		require.NoError(t, err)
+		depth := 0
+		for layer := range result.KeyTree.IterKeysByLayerAsc() {
+			switch depth {
+			case 0:
+				require.Len(t, layer, 1)             // depth 0: C
+				assert.Equal(t, k.c.ID, layer[0].ID) // C
+			case 1:
+				require.Len(t, layer, 2)             // depth 1: F, G
+				assert.Equal(t, k.f.ID, layer[0].ID) // F
+				assert.Equal(t, k.g.ID, layer[1].ID) // G
+			case 2:
+				require.Len(t, layer, 1)             // depth 2: H
+				assert.Equal(t, k.h.ID, layer[0].ID) // H
+			}
+			depth++
+		}
+		require.Equal(t, 3, depth) // 3 depth levels below C including itself
+	})
+
+	t.Run("should get tree for intermediate node by ID and Name", func(t *testing.T) {
+		// given
+		query := store.GetDescendantKeysQuery{KeyID: k.c.ID, KeyName: k.c.Name, TenantID: k.tenant.ID}
 
 		// when
 		result, err := keyStore.GetDescendantKeys(ctx, query)
@@ -537,9 +737,65 @@ func TestGetDescendantKeys(t *testing.T) {
 		require.Equal(t, 1, depth) // 1 depth level below H including itself
 	})
 
-	t.Run("should return not found for nonexistent key", func(t *testing.T) {
+	t.Run("should return not found for nonexistent key ID", func(t *testing.T) {
 		// given
 		query := store.GetDescendantKeysQuery{KeyID: uuid.New().String(), TenantID: k.tenant.ID}
+
+		// when
+		_, err := keyStore.GetDescendantKeys(ctx, query)
+
+		// then
+		assert.ErrorIs(t, err, store.ErrKeyNotFound)
+	})
+
+	t.Run("should return not found for nonexistent keyName", func(t *testing.T) {
+		// given
+		query := store.GetDescendantKeysQuery{KeyName: uuid.New().String(), TenantID: k.tenant.ID}
+
+		// when
+		_, err := keyStore.GetDescendantKeys(ctx, query)
+
+		// then
+		assert.ErrorIs(t, err, store.ErrKeyNotFound)
+	})
+
+	t.Run("should return not found for existing keyName and nonexistent keyID", func(t *testing.T) {
+		// given
+		query := store.GetDescendantKeysQuery{
+			KeyName:  k.h.Name,
+			KeyID:    uuid.New().String(),
+			TenantID: k.tenant.ID,
+		}
+
+		// when
+		_, err := keyStore.GetDescendantKeys(ctx, query)
+
+		// then
+		assert.ErrorIs(t, err, store.ErrKeyNotFound)
+	})
+
+	t.Run("should return not found for nonexistent keyName and existing keyID", func(t *testing.T) {
+		// given
+		query := store.GetDescendantKeysQuery{
+			KeyName:  "non-exiting",
+			KeyID:    k.h.ID,
+			TenantID: k.tenant.ID,
+		}
+
+		// when
+		_, err := keyStore.GetDescendantKeys(ctx, query)
+
+		// then
+		assert.ErrorIs(t, err, store.ErrKeyNotFound)
+	})
+
+	t.Run("should return not found for keyName and keyID which are not matching", func(t *testing.T) {
+		// given
+		query := store.GetDescendantKeysQuery{
+			KeyName:  k.h.Name,
+			KeyID:    k.b.ID,
+			TenantID: k.tenant.ID,
+		}
 
 		// when
 		_, err := keyStore.GetDescendantKeys(ctx, query)

@@ -69,30 +69,33 @@ func UpsertKey(newKey *model.Key) store.TransactionFunc {
 			return fmt.Errorf("%w: %w", ErrCreateKey, err)
 		}
 
-		existing, err := stores.Keys.GetKeyByName(ctx, store.GetKeyByNameQuery{
+		existing, err := stores.Keys.GetKey(ctx, store.GetKeyQuery{
 			TenantID: newKey.TenantID,
-			Name:     newKey.Name,
+			KeyName:  newKey.Name,
 		})
 		if errors.Is(err, store.ErrKeyNotFound) {
-			existing, err = stores.Keys.GetKeyByID(ctx, newKey.ID, newKey.TenantID)
+			existing, err = stores.Keys.GetKey(ctx, store.GetKeyQuery{
+				TenantID: newKey.TenantID,
+				KeyID:    newKey.ID,
+			})
 		}
 		if err != nil {
 			return fmt.Errorf("%w: %w", ErrGetKey, err)
 		}
-		if !existing.IsSame(newKey) {
+		if !existing.Key.IsSame(newKey) {
 			return ErrKeyConflict
 		}
 
 		// conflict: adopt the existing row's identity.
-		newKey.ID = existing.ID
+		newKey.ID = existing.Key.ID
 
 		err = stores.Keys.UpdateKeyStates(ctx, store.UpdateKeyStatesQuery{
-			ID:         existing.ID,
-			TenantID:   existing.TenantID,
+			ID:         existing.Key.ID,
+			TenantID:   existing.Key.TenantID,
 			ToState:    newKey.LifeCycleState,
 			ToStatus:   newKey.KeyProcessingState.Status,
-			FromState:  []model.KeyLifeCycleState{existing.LifeCycleState},
-			FromStatus: []model.KeyProcessingStatus{existing.KeyProcessingState.Status},
+			FromState:  []model.KeyLifeCycleState{existing.Key.LifeCycleState},
+			FromStatus: []model.KeyProcessingStatus{existing.Key.KeyProcessingState.Status},
 		})
 		// compare-and-swap matched zero rows: row is already in the target state (idempotent replay).
 		if errors.Is(err, store.ErrKeyNotFound) {

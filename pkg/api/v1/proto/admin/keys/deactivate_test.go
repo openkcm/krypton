@@ -43,23 +43,31 @@ func TestDeactivateKey(t *testing.T) {
 		}{
 			{
 				name:  "invalid uuid tenant id",
-				input: &keypb.DeactivateKeyRequest{TenantId: "invalid", Id: uuid.New().String()},
+				input: &keypb.DeactivateKeyRequest{TenantId: "invalid", Key: &keypb.DeactivateKeyRequest_Id{Id: uuid.New().String()}},
 			},
 			{
 				name:  "empty tenant id",
-				input: &keypb.DeactivateKeyRequest{TenantId: "", Id: uuid.New().String()},
+				input: &keypb.DeactivateKeyRequest{TenantId: "", Key: &keypb.DeactivateKeyRequest_Id{Id: uuid.New().String()}},
 			},
 			{
 				name:  "invalid uuid key id",
-				input: &keypb.DeactivateKeyRequest{TenantId: uuid.New().String(), Id: "invalid"},
+				input: &keypb.DeactivateKeyRequest{TenantId: uuid.New().String(), Key: &keypb.DeactivateKeyRequest_Id{Id: "invalid"}},
 			},
 			{
 				name:  "empty key id",
-				input: &keypb.DeactivateKeyRequest{TenantId: uuid.New().String(), Id: ""},
+				input: &keypb.DeactivateKeyRequest{TenantId: uuid.New().String(), Key: &keypb.DeactivateKeyRequest_Id{Id: ""}},
 			},
 			{
 				name:  "both tenant id and key id are invalid",
-				input: &keypb.DeactivateKeyRequest{TenantId: "not-a-uuid", Id: "also-not-a-uuid"},
+				input: &keypb.DeactivateKeyRequest{TenantId: "not-a-uuid", Key: &keypb.DeactivateKeyRequest_Id{Id: "also-not-a-uuid"}},
+			},
+			{
+				name:  "invalid tenant id with valid name",
+				input: &keypb.DeactivateKeyRequest{TenantId: "invalid", Key: &keypb.DeactivateKeyRequest_Name{Name: "my-key"}},
+			},
+			{
+				name:  "missing key identifier",
+				input: &keypb.DeactivateKeyRequest{TenantId: uuid.New().String()},
 			},
 		}
 		for _, tt := range tts {
@@ -80,7 +88,7 @@ func TestDeactivateKey(t *testing.T) {
 		// when
 		res, err := svc.DeactivateKey(ctx, &keypb.DeactivateKeyRequest{
 			TenantId: uuid.New().String(),
-			Id:       uuid.New().String(),
+			Key:      &keypb.DeactivateKeyRequest_Id{Id: uuid.New().String()},
 		})
 
 		// then
@@ -97,7 +105,7 @@ func TestDeactivateKey(t *testing.T) {
 		// when
 		res, err := svc.DeactivateKey(ctx, &keypb.DeactivateKeyRequest{
 			TenantId: tenant.ID,
-			Id:       uuid.New().String(),
+			Key:      &keypb.DeactivateKeyRequest_Id{Id: uuid.New().String()},
 		})
 
 		// then
@@ -114,7 +122,7 @@ func TestDeactivateKey(t *testing.T) {
 		// when
 		res, err := svc.DeactivateKey(ctx, &keypb.DeactivateKeyRequest{
 			TenantId:  tenant.ID,
-			Id:        uuid.New().String(),
+			Key:       &keypb.DeactivateKeyRequest_Id{Id: uuid.New().String()},
 			Cascading: true,
 		})
 
@@ -240,7 +248,7 @@ func TestDeactivateKey(t *testing.T) {
 				// when
 				res, err := svc.DeactivateKey(ctx, &keypb.DeactivateKeyRequest{
 					TenantId: tenant.ID,
-					Id:       key.ID,
+					Key:      &keypb.DeactivateKeyRequest_Id{Id: key.ID},
 				})
 
 				// then
@@ -250,6 +258,58 @@ func TestDeactivateKey(t *testing.T) {
 				assertErrorDetails(t, proto.Code_ERROR_CODE_ABORT, err)
 			})
 		}
+	})
+
+	t.Run("should return error if key name is not found", func(t *testing.T) {
+		// given
+		tenant := createTenant(t, tenantStore)
+
+		// when
+		res, err := svc.DeactivateKey(ctx, &keypb.DeactivateKeyRequest{
+			TenantId: tenant.ID,
+			Key:      &keypb.DeactivateKeyRequest_Name{Name: "non-existent-key-name"},
+		})
+
+		// then
+		require.Error(t, err)
+		assert.Nil(t, res)
+		assert.Equal(t, codes.NotFound, status.Code(err))
+		assertErrorDetails(t, proto.Code_ERROR_CODE_ABORT, err)
+	})
+
+	t.Run("should deactivate key by name", func(t *testing.T) {
+		// given
+		spy := &spyJobGroupPreparer{}
+		svc := keypb.NewKeyService(
+			config.RootConfig{},
+			storesql.NewTransactor(db),
+			keyStore,
+			spy,
+			nil,
+		)
+
+		tenant := createTenant(t, tenantStore)
+		keyName := "deactivate-by-name-" + uuid.New().String()
+		key := newNamedTestKey(t, keyStore, tenant.ID, keyName, "K0", nil, model.KeyLifeCycleActive, model.KeyProcessingCompleted)
+
+		// when
+		res, err := svc.DeactivateKey(ctx, &keypb.DeactivateKeyRequest{
+			TenantId: tenant.ID,
+			Key:      &keypb.DeactivateKeyRequest_Name{Name: keyName},
+		})
+
+		// then
+		require.NoError(t, err)
+		require.NotNil(t, res)
+		assert.NotEmpty(t, res.GetJobGroupId())
+
+		updatedKey, err := keyStore.GetKeyByID(ctx, key.ID, tenant.ID)
+		require.NoError(t, err)
+		assert.Equal(t, model.KeyLifeCycleDeactivated, updatedKey.LifeCycleState)
+		assert.Equal(t, model.KeyProcessingPending, updatedKey.KeyProcessingState.Status)
+
+		require.Len(t, spy.groups, 1)
+		assertJobDataContainsKeys(t, spy.groups[0].Jobs[0].Data, key.ID)
 	})
 
 	t.Run("should deactivate key and create job group", func(t *testing.T) {
@@ -305,7 +365,7 @@ func TestDeactivateKey(t *testing.T) {
 				// when
 				res, err := svc.DeactivateKey(ctx, &keypb.DeactivateKeyRequest{
 					TenantId: tenant.ID,
-					Id:       key.ID,
+					Key:      &keypb.DeactivateKeyRequest_Id{Id: key.ID},
 				})
 
 				// then
@@ -361,7 +421,7 @@ func TestDeactivateKey(t *testing.T) {
 		// when
 		res, err := svc.DeactivateKey(ctx, &keypb.DeactivateKeyRequest{
 			TenantId: tenant.ID,
-			Id:       key.ID,
+			Key:      &keypb.DeactivateKeyRequest_Id{Id: key.ID},
 		})
 
 		// then
@@ -399,7 +459,7 @@ func TestDeactivateKey(t *testing.T) {
 		// when
 		res, err := svc.DeactivateKey(ctx, &keypb.DeactivateKeyRequest{
 			TenantId: tenant.ID,
-			Id:       key.ID,
+			Key:      &keypb.DeactivateKeyRequest_Id{Id: key.ID},
 		})
 
 		// then
@@ -425,7 +485,7 @@ func TestDeactivateKey(t *testing.T) {
 		// when
 		res, err := svc.DeactivateKey(ctx, &keypb.DeactivateKeyRequest{
 			TenantId: tenant.ID,
-			Id:       key.ID,
+			Key:      &keypb.DeactivateKeyRequest_Id{Id: key.ID},
 		})
 
 		// then
@@ -479,7 +539,7 @@ func TestDeactivateKey(t *testing.T) {
 		// when
 		res, err := svc.DeactivateKey(ctx, &keypb.DeactivateKeyRequest{
 			TenantId:  tenant.ID,
-			Id:        root.ID,
+			Key:       &keypb.DeactivateKeyRequest_Id{Id: root.ID},
 			Cascading: true,
 		})
 
@@ -540,7 +600,7 @@ func TestDeactivateKey(t *testing.T) {
 		// when
 		res, err := svc.DeactivateKey(ctx, &keypb.DeactivateKeyRequest{
 			TenantId:  tenant.ID,
-			Id:        root.ID,
+			Key:       &keypb.DeactivateKeyRequest_Id{Id: root.ID},
 			Cascading: true,
 		})
 
@@ -602,7 +662,7 @@ func TestDeactivateKey(t *testing.T) {
 		// when
 		res, err := svc.DeactivateKey(ctx, &keypb.DeactivateKeyRequest{
 			TenantId:  tenant.ID,
-			Id:        k0.ID,
+			Key:       &keypb.DeactivateKeyRequest_Id{Id: k0.ID},
 			Cascading: true,
 		})
 
@@ -684,7 +744,7 @@ func TestDeactivateKey(t *testing.T) {
 
 		res, err := svc.DeactivateKey(ctx, &keypb.DeactivateKeyRequest{
 			TenantId:  tenant.ID,
-			Id:        k0.ID,
+			Key:       &keypb.DeactivateKeyRequest_Id{Id: k0.ID},
 			Cascading: true,
 		})
 
@@ -751,7 +811,7 @@ func TestDeactivateKey(t *testing.T) {
 
 		res, err := svc.DeactivateKey(ctx, &keypb.DeactivateKeyRequest{
 			TenantId:  tenant.ID,
-			Id:        k0.ID,
+			Key:       &keypb.DeactivateKeyRequest_Id{Id: k0.ID},
 			Cascading: true,
 		})
 
@@ -820,7 +880,7 @@ func TestDeactivateKey(t *testing.T) {
 		// when
 		res, err := svc.DeactivateKey(ctx, &keypb.DeactivateKeyRequest{
 			TenantId:  tenant.ID,
-			Id:        root.ID,
+			Key:       &keypb.DeactivateKeyRequest_Id{Id: root.ID},
 			Cascading: true,
 		})
 
@@ -881,7 +941,7 @@ func TestDeactivateKey(t *testing.T) {
 		// when
 		res, err := svc.DeactivateKey(ctx, &keypb.DeactivateKeyRequest{
 			TenantId: tenant.ID,
-			Id:       root.ID,
+			Key:      &keypb.DeactivateKeyRequest_Id{Id: root.ID},
 			// Cascading is false (default)
 		})
 
@@ -944,7 +1004,7 @@ func TestDeactivateKey(t *testing.T) {
 		// when
 		res, err := svc.DeactivateKey(ctx, &keypb.DeactivateKeyRequest{
 			TenantId:  tenant.ID,
-			Id:        k0.ID,
+			Key:       &keypb.DeactivateKeyRequest_Id{Id: k0.ID},
 			Cascading: true,
 		})
 

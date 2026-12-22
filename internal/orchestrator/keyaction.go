@@ -38,17 +38,18 @@ type KeyFilter struct {
 // ApplyKeyActionRequest describes a key-tree action to apply: the target
 // state, which keys match, and how to group the resulting orbital jobs.
 type ApplyKeyActionRequest struct {
-	TenantID   string
-	KeyID      string
-	KeyFilters []KeyFilter
-	Cascading  bool
+	TenantID    string
+	KeyID       string
+	KeyName     string
+	KeyFilters  []KeyFilter
+	IsCascading bool
 	// BottomUp, when true, iterates the key tree from leaves to root
 	// (using IterKeysByLayerDsc) instead of the default root-to-leaf order.
 	// Set to true when the action must reach leaves before their parents
 	// (e.g. SuspendKey).
-	BottomUp       bool
-	HandlerConfig  HandlerConfig
-	JobGroupLabels orbital.Labels
+	BottomUp         bool
+	HandlerConfig    HandlerConfig
+	JobGroupLabelsFn func(model.Key, bool) orbital.Labels
 }
 
 // ApplyKeyAction fetches a key tree (single key or full descendant tree
@@ -71,10 +72,14 @@ func ApplyKeyAction(ctx context.Context, stores store.Stores, preparer JobGroupP
 	if action.BottomUp {
 		itr = kt.IterKeysByLayerDsc()
 	}
+	var keyInAction model.Key
 	for layer := range itr {
 		ids := make([]KeyIdentifier, 0, len(layer))
 
 		for _, key := range layer {
+			if isKeyInAction(key, action) {
+				keyInAction = key
+			}
 			if action.HandlerConfig.skipIfCompleted &&
 				key.LifeCycleState == action.HandlerConfig.toState &&
 				key.KeyProcessingState.Status == model.KeyProcessingCompleted {
@@ -114,17 +119,21 @@ func ApplyKeyAction(ctx context.Context, stores store.Stores, preparer JobGroupP
 		return orbital.JobGroup{}, fmt.Errorf("%w: no actionable keys found", ErrNoEligibleKeys)
 	}
 
-	return preparer.PrepareJobGroup(ctx, orbital.NewJobGroup(action.HandlerConfig.handlerType, jobs...).
-		WithLabels(action.JobGroupLabels))
+	grp := orbital.NewJobGroup(action.HandlerConfig.handlerType, jobs...)
+	if action.JobGroupLabelsFn != nil {
+		grp = grp.WithLabels(action.JobGroupLabelsFn(keyInAction, action.IsCascading))
+	}
+	return preparer.PrepareJobGroup(ctx, grp)
 }
 
 func fetchKeytree(ctx context.Context, keyStore store.Key, action ApplyKeyActionRequest) (model.KeyTreeTraverser, error) {
 	// cascading is true, get all descendant keys and return the key tree
-	if action.Cascading {
+	if action.IsCascading {
 		filters := toStoreFilters(action.KeyFilters)
 		kt, err := keyStore.GetDescendantKeys(ctx, store.GetDescendantKeysQuery{
-			KeyID:    action.KeyID,
 			TenantID: action.TenantID,
+			KeyID:    action.KeyID,
+			KeyName:  action.KeyName,
 			Filters:  filters,
 		})
 		if err != nil {
@@ -134,13 +143,18 @@ func fetchKeytree(ctx context.Context, keyStore store.Key, action ApplyKeyAction
 	}
 
 	// getting the key by ID and returning it as a single-layer key tree
-	key, err := keyStore.GetKeyByID(ctx, action.KeyID, action.TenantID)
+	krs, err := keyStore.GetKey(ctx, store.GetKeyQuery{
+		TenantID: action.TenantID,
+		KeyID:    action.KeyID,
+		KeyName:  action.KeyName,
+	})
 	if err != nil {
 		return nil, mapKeyNotFoundErr(err)
 	}
+	key := krs.Key
 	for _, f := range action.KeyFilters {
 		if f.LifeCycleState == key.LifeCycleState && (len(f.Status) == 0 || key.KeyProcessingState.Status.IsOneOf(f.Status...)) {
-			return model.KeyTree{[]model.Key{*key}}, nil
+			return model.KeyTree{[]model.Key{key}}, nil
 		}
 	}
 	return nil, ErrNoKeysFound
@@ -162,4 +176,8 @@ func mapKeyNotFoundErr(err error) error {
 		return ErrNoKeysFound
 	}
 	return err
+}
+
+func isKeyInAction(key model.Key, action ApplyKeyActionRequest) bool {
+	return key.ID == action.KeyID || key.Name == action.KeyName
 }

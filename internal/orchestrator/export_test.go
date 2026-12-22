@@ -86,13 +86,13 @@ func (h *AnnounceTaskHandler) UpdateKeyState(ctx context.Context, state *announc
 }
 
 // State returns the current state of the key processing.
-func (s *announceState) State() model.KeyProcessingStatus {
-	return s.state
+func (m *announceState) State() model.KeyProcessingStatus {
+	return m.state
 }
 
 // ErrorMessage returns the error message associated with the key processing, if any.
-func (s *announceState) ErrorMessage() string {
-	return s.errMsg
+func (m *announceState) ErrorMessage() string {
+	return m.errMsg
 }
 
 func ToHandlerState(cfg HandlerConfig) model.KeyLifeCycleState {
